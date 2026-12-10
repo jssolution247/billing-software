@@ -3,6 +3,7 @@ const {
     Customer,
     Role,
     Billing,
+    BillingPayment,
     Expense
 } = require('../../models');
 const { STATUS, activeWhere } = require('../../utils/status');
@@ -59,16 +60,44 @@ async function getDashboardSummary(filters = {}) {
         }
     }
 
-    const [roles, users, rawBillAmount, rawExpenses] = await Promise.all([
+    const [roles, users, bills, rawExpenses] = await Promise.all([
         Role.count({ where: activeWhere() }),
         Customer.count({ where: activeWhere() }),
-        Billing.sum('grand_total', { where: billingWhere }),
+        Billing.findAll({
+            where: billingWhere,
+            attributes: ['bill_id', 'grand_total'],
+            include: [
+                {
+                    model: BillingPayment,
+                    as: 'payments',
+                    required: false,
+                    where: activeWhere(),
+                    attributes: ['amount_paid']
+                }
+            ]
+        }),
         Expense.sum('amount', { where: expenseWhere })
     ]);
 
-    const billAmount = Number(Number(rawBillAmount || 0).toFixed(2));
+    let billAmountTotal = 0;
+    let paidAmountTotal = 0;
+    let pendingBillsTotal = 0;
+
+    for (const bill of bills) {
+        const grandTotal = Number(bill.grand_total || 0);
+        const billPaid = (bill.payments || []).reduce(
+            (sum, payment) => sum + Number(payment.amount_paid || 0),
+            0
+        );
+        billAmountTotal += grandTotal;
+        paidAmountTotal += billPaid;
+        pendingBillsTotal += Math.max(0, grandTotal - billPaid);
+    }
+
+    const billAmount = Number(billAmountTotal.toFixed(2));
+    const pendingBills = Number(pendingBillsTotal.toFixed(2));
     const expenses = Number(Number(rawExpenses || 0).toFixed(2));
-    const profit = Number((billAmount - expenses).toFixed(2));
+    const profit = Number((paidAmountTotal - expenses).toFixed(2));
 
     return {
         counts: {
@@ -79,7 +108,8 @@ async function getDashboardSummary(filters = {}) {
         revenue: {
             billAmount,
             expenses,
-            profit
+            profit,
+            pendingBills
         }
     };
 }

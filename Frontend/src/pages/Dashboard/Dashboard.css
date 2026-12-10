@@ -98,62 +98,57 @@
   font-size: 13px;
 }
 
-.dashboard-revenue-table-wrap {
-  background: #ffffff;
+.dashboard-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 15px;
+}
+
+.dashboard-summary-card {
   border: 1px solid #cbd5e1;
-  border-radius: 6px;
-  overflow: hidden;
+  border-radius: 8px;
+  background: #ffffff;
+  padding: 20px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
 }
 
-.dashboard-revenue-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 14px;
-}
-
-.dashboard-revenue-table th,
-.dashboard-revenue-table td {
-  padding: 12px 16px;
-  border-bottom: 1px solid #e2e8f0;
-  text-align: left;
-}
-
-.dashboard-revenue-table thead th {
-  background: #f8fafc;
+.dashboard-summary-card h3 {
+  margin: 0 0 12px;
+  font-size: 15px;
   font-weight: 700;
-  color: #1e293b;
+  color: #334155;
 }
 
-.dashboard-revenue-table tbody tr:last-child td {
-  border-bottom: none;
-}
-
-.dashboard-revenue-table .amount-col {
-  text-align: right;
+.dashboard-summary-card .amount-value {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  color: #0f172a;
   font-variant-numeric: tabular-nums;
 }
 
-.dashboard-profit-row td {
-  font-weight: 700;
-  background: #f8fafc;
+.pending-value {
+  color: #b45309 !important;
 }
 
 .profit-positive {
-  color: #15803d;
+  color: #15803d !important;
 }
 
 .profit-negative {
-  color: #b91c1c;
+  color: #b91c1c !important;
 }
 
 @media (max-width: 900px) {
-  .dashboard-cards {
+  .dashboard-cards,
+  .dashboard-summary-grid {
     grid-template-columns: repeat(2, 1fr);
   }
 }
 
 @media (max-width: 500px) {
-  .dashboard-cards {
+  .dashboard-cards,
+  .dashboard-summary-grid {
     grid-template-columns: 1fr;
   }
 }

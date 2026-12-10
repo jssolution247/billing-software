@@ -13,6 +13,7 @@ const DEFAULT_SUMMARY = {
     billAmount: 0,
     expenses: 0,
     profit: 0,
+    pendingBills: 0,
   },
 };
 
@@ -104,33 +105,11 @@ function Dashboard() {
     updateDateRange("", "");
   }
 
-  const { counts, revenue } = summary;
+  const { revenue } = summary;
 
   return (
     <div className="dashboard-page">
       <h1>Dashboard</h1>
-
-      <div className="dashboard-cards">
-        <div className="dashboard-card">
-          <h3>Companies</h3>
-          <p>{counts.companies}</p>
-        </div>
-
-        <div className="dashboard-card">
-          <h3>Roles</h3>
-          <p>{counts.roles}</p>
-        </div>
-
-        <div className="dashboard-card">
-          <h3>Users</h3>
-          <p>{counts.users}</p>
-        </div>
-
-        <div className="dashboard-card">
-          <h3>Settings</h3>
-          <p>{counts.settings}</p>
-        </div>
-      </div>
 
       <section className="dashboard-revenue-section">
         <div className="dashboard-date-filters">
@@ -172,37 +151,38 @@ function Dashboard() {
           </div>
         )}
 
-        <div className="dashboard-revenue-table-wrap">
-          <table className="dashboard-revenue-table">
-            <thead>
-              <tr>
-                <th>Revenue</th>
-                <th className="amount-col">
-                  {loading ? "Loading..." : "Amount (₹)"}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td>Bill amount</td>
-                <td className="amount-col">{formatAmount(revenue.billAmount)}</td>
-              </tr>
-              <tr>
-                <td>Expenses</td>
-                <td className="amount-col">{formatAmount(revenue.expenses)}</td>
-              </tr>
-              <tr className="dashboard-profit-row">
-                <td>Profit</td>
-                <td
-                  className={`amount-col ${
-                    revenue.profit < 0 ? "profit-negative" : "profit-positive"
-                  }`}
-                >
-                  {formatAmount(revenue.profit)}
-                </td>
-              </tr>
-            </tbody>
-          </table>
+        <div className="dashboard-summary-grid">
+          <div className="dashboard-summary-card">
+            <h3>Bill amount</h3>
+            <p className="amount-value">
+              {loading ? "Loading..." : `₹ ${formatAmount(revenue.billAmount)}`}
+            </p>
+          </div>
+
+          <div className="dashboard-summary-card">
+            <h3>Expenses</h3>
+            <p className="amount-value">
+              {loading ? "Loading..." : `₹ ${formatAmount(revenue.expenses)}`}
+            </p>
+          </div>
+
+          <div className="dashboard-summary-card">
+            <h3>Profit</h3>
+            <p
+              className={`amount-value ${
+                revenue.profit < 0 ? "profit-negative" : "profit-positive"
+              }`}
+            >
+              {loading ? "Loading..." : `₹ ${formatAmount(revenue.profit)}`}
+            </p>
+          </div>
+
+          <div className="dashboard-summary-card">
+            <h3>Pending Bills</h3>
+            <p className="amount-value pending-value">
+              {loading ? "Loading..." : `₹ ${formatAmount(revenue.pendingBills)}`}
+            </p>
+          </div>
         </div>
       </section>
     </div>
