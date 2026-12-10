@@ -7,6 +7,7 @@ import "./Reports.css";
 const REPORT_OPTIONS = [
   { value: "billing", label: "Billing Report" },
   { value: "expenses", label: "General Expenses Report" },
+  { value: "salaries", label: "Salary Report" },
 ];
 
 function SearchableSelect({
@@ -122,6 +123,7 @@ function Reports() {
   const [customers, setCustomers] = useState([]);
   const [companies, setCompanies] = useState([]);
   const [categories, setCategories] = useState([]);
+  const [employees, setEmployees] = useState([]);
 
   // Selected dropdown values
   const [selectedFromCustomer, setSelectedFromCustomer] = useState("");
@@ -130,6 +132,8 @@ function Reports() {
   const [toCustomerSearch, setToCustomerSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("");
   const [categorySearch, setCategorySearch] = useState("");
+  const [selectedEmployee, setSelectedEmployee] = useState("");
+  const [employeeSearch, setEmployeeSearch] = useState("");
 
   // Report data
   const [reportData, setReportData] = useState([]);
@@ -208,6 +212,23 @@ function Reports() {
     }
   };
 
+  // ==============================
+  // LOAD EMPLOYEE DROPDOWN
+  // ==============================
+
+  const loadEmployees = async () => {
+    try {
+      const response = await api("/api/employees");
+      const result = await response.json();
+
+      if (response.ok && result.success) {
+        setEmployees(Array.isArray(result.employees) ? result.employees : []);
+      }
+    } catch (error) {
+      console.error("Employee loading error:", error);
+    }
+  };
+
   // Load dropdown data when page opens
   useEffect(() => {
     const loadDropdowns = async () => {
@@ -217,6 +238,7 @@ function Reports() {
         loadCustomers(),
         loadCompanies(),
         loadCategories(),
+        loadEmployees(),
       ]);
 
       setDropdownLoading(false);
@@ -296,6 +318,37 @@ function Reports() {
   };
 
   // ==============================
+  // LOAD SALARY REPORT
+  // ==============================
+
+  const loadSalaryReport = async () => {
+    const params = new URLSearchParams();
+
+    if (fromDate) params.append("fromDate", fromDate);
+    if (toDate) params.append("toDate", toDate);
+
+    if (selectedEmployee) {
+      params.append("employee_id", selectedEmployee);
+    }
+
+    const response = await api(
+      `/api/reports/salaries?${params.toString()}`
+    );
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        result.error || "Failed to load salary report"
+      );
+    }
+
+    setReportData(
+      Array.isArray(result.data) ? result.data : []
+    );
+  };
+
+  // ==============================
   // SEARCH REPORT
   // ==============================
 
@@ -336,6 +389,15 @@ function Reports() {
         throw new Error("Please select a valid expense category");
       }
 
+      if (
+        reportType === "salaries" &&
+        employeeSearch.trim() &&
+        employeeSearch.trim().toLowerCase() !== "all employees" &&
+        !selectedEmployee
+      ) {
+        throw new Error("Please select a valid employee");
+      }
+
       if (fromDate && toDate && fromDate > toDate) {
         throw new Error(
           "From Date cannot be after To Date"
@@ -344,6 +406,8 @@ function Reports() {
 
       if (reportType === "billing") {
         await loadBillingReport();
+      } else if (reportType === "salaries") {
+        await loadSalaryReport();
       } else {
         await loadExpensesReport();
       }
@@ -370,6 +434,8 @@ function Reports() {
     setToCustomerSearch("");
     setSelectedCategory("");
     setCategorySearch("");
+    setSelectedEmployee("");
+    setEmployeeSearch("");
     setPaymentStatus("");
 
     setReportData([]);
@@ -415,6 +481,18 @@ function Reports() {
       })),
     ],
     [categories]
+  );
+
+  const employeeOptions = useMemo(
+    () => [
+      { value: "", label: "All Employees" },
+      ...employees.map((emp) => ({
+        value: String(emp.employee_id),
+        label: emp.employee_name,
+        meta: emp.role_name || "",
+      })),
+    ],
+    [employees]
   );
 
   const handleReportSearchInput = (value) => {
@@ -480,6 +558,21 @@ function Reports() {
     setSelectedCategory(exactMatch ? String(exactMatch.category_id) : "");
   };
 
+  const handleEmployeeSearchInput = (value) => {
+    setEmployeeSearch(value);
+    const normalized = value.trim().toLowerCase();
+    if (!normalized || normalized === "all employees") {
+      setSelectedEmployee("");
+      return;
+    }
+
+    const exactMatch = employees.find(
+      (emp) =>
+        String(emp.employee_name || "").trim().toLowerCase() === normalized
+    );
+    setSelectedEmployee(exactMatch ? String(exactMatch.employee_id) : "");
+  };
+
   // ==============================
   // FORMAT CURRENCY
   // ==============================
@@ -487,7 +580,11 @@ function Reports() {
   const overallGrandTotal = useMemo(() => {
     return reportData.reduce((sum, item) => {
       const value =
-        reportType === "billing" ? item.grand_total : item.net_amount;
+        reportType === "billing"
+          ? item.grand_total
+          : reportType === "salaries"
+            ? item.sub_total
+            : item.net_amount;
       return sum + Number(value || 0);
     }, 0);
   }, [reportData, reportType]);
@@ -635,6 +732,27 @@ const handlePrint = () => {
           />
         )}
 
+        {/* SALARY EMPLOYEE SEARCHABLE INPUT */}
+
+        {reportType === "salaries" && (
+          <SearchableSelect
+            id="salary-employee-search"
+            label="Employee Name"
+            placeholder="Type to search employee..."
+            searchText={employeeSearch}
+            selectedValue={selectedEmployee}
+            options={employeeOptions}
+            onSearchChange={handleEmployeeSearchInput}
+            onSelect={(option) => {
+              setSelectedEmployee(option.value);
+              setEmployeeSearch(option.value ? option.label : "");
+            }}
+            disabled={dropdownLoading}
+            emptyMessage="No matching employee found."
+            className="report-single-filter"
+          />
+        )}
+
         {/* DATE FILTERS */}
 
         <div className="report-filters">
@@ -702,7 +820,9 @@ const handlePrint = () => {
         <h3>
           {reportType === "billing"
             ? "Billing Report"
-            : "General Expenses Report"}
+            : reportType === "salaries"
+              ? "Salary Report"
+              : "General Expenses Report"}
         </h3>
 
         <p>
@@ -733,6 +853,21 @@ const handlePrint = () => {
                     <th>Grand Total</th>
                     <th>Payment Status</th>
                     {/* <th className="no-print">Action</th> */}
+                  </tr>
+
+                ) : reportType === "salaries" ? (
+
+                  <tr>
+                    <th>Date</th>
+                    <th>Employee</th>
+                    <th>Salary Type</th>
+                    <th>Advance</th>
+                    <th>Place</th>
+                    <th>Wages</th>
+                    <th>Over Time</th>
+                    <th>Salary</th>
+                    <th>Sub Total</th>
+                    <th className="no-print">Action</th>
                   </tr>
 
                 ) : (
@@ -812,6 +947,64 @@ const handlePrint = () => {
 
                     </tr>
 
+                  ) : reportType === "salaries" ? (
+
+                    <tr key={item.salary_id || index}>
+
+                      <td>
+                        {formatDate(item.salary_date)}
+                      </td>
+
+                      <td>
+                        {item.employee_name || "-"}
+                      </td>
+
+                      <td>
+                        {item.salary_type || "-"}
+                      </td>
+
+                      <td>
+                        {formatAmount(item.advance_amount)}
+                      </td>
+
+                      <td>
+                        {item.place || "-"}
+                      </td>
+
+                      <td>
+                        {formatAmount(item.wages)}
+                      </td>
+
+                      <td>
+                        {formatAmount(item.over_time)}
+                      </td>
+
+                      <td>
+                        {formatAmount(item.salary)}
+                      </td>
+
+                      <td>
+                        {formatAmount(item.sub_total)}
+                      </td>
+
+                      <td className="no-print">
+                        {item.salary_id && (
+                          <button
+                            type="button"
+                            className="report-row-print-btn"
+                            onClick={() =>
+                              navigate(`/receipt/${item.salary_id}?type=salary`, {
+                                state: { salary: item },
+                              })
+                            }
+                          >
+                            Print
+                          </button>
+                        )}
+                      </td>
+
+                    </tr>
+
                   ) : (
 
                     <tr key={item.expense_id || index}>
@@ -882,6 +1075,16 @@ const handlePrint = () => {
                       {formatAmount(overallGrandTotal)}
                     </td>
                     <td></td>
+                    <td className="no-print"></td>
+                  </tr>
+                ) : reportType === "salaries" ? (
+                  <tr className="report-total-row">
+                    <td colSpan={8} className="report-total-label">
+                      Overall Sub Total
+                    </td>
+                    <td className="report-total-value">
+                      {formatAmount(overallGrandTotal)}
+                    </td>
                     <td className="no-print"></td>
                   </tr>
                 ) : (

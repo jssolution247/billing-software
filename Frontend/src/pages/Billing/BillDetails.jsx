@@ -378,20 +378,50 @@ function BillDetails() {
               </div>
 
               <div className="payment-history">
-                <h3>Payment History</h3>
+                <div className="payment-history-header">
+                  <h3>Payment History</h3>
+                  <span className="payment-count">
+                    {payments.length} {payments.length === 1 ? "entry" : "entries"}
+                  </span>
+                </div>
 
                 {payments.length === 0 ? (
-                  <p>No payments recorded yet.</p>
+                  <p className="payment-empty">No payments recorded yet.</p>
                 ) : (
-                  payments.map((p, idx) => (
-                    <div className="history-row" key={idx}>
-                      <span>₹ {p.amount_paid}</span>
-                      <span>{p.payment_method}</span>
-                      <span>
-                        {p.payment_date ? p.payment_date.split("T")[0] : ""}
-                      </span>
-                    </div>
-                  ))
+                  <div className="payment-history-list">
+                    {payments.map((p, idx) => (
+                      <div className="history-card" key={p.payment_id || idx}>
+                        <div className="history-card-top">
+                          <span className="history-amount">
+                            ₹ {Number(p.amount_paid || 0).toLocaleString("en-IN", {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
+                          </span>
+                          <span className="history-mode">
+                            {p.payment_method || "Cash"}
+                          </span>
+                          <span className="history-date">
+                            {p.payment_date ? p.payment_date.split("T")[0] : "-"}
+                          </span>
+                        </div>
+                        {(p.note || p.transaction_reference) && (
+                          <div className="history-card-meta">
+                            {p.note && (
+                              <span className="history-note">
+                                <strong>Note:</strong> {p.note}
+                              </span>
+                            )}
+                            {p.transaction_reference && (
+                              <span className="history-ref">
+                                <strong>Ref:</strong> {p.transaction_reference}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
                 )}
               </div>
             </div>

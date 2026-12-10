@@ -10,12 +10,14 @@ function Receipt() {
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const isExpense = searchParams.get("type") === "expense";
+  const isSalary = searchParams.get("type") === "salary";
   const isReport = searchParams.get("type") === "report";
   const printTriggeredRef = useRef(false);
 
   const [billType, setBillType] = useState("with_gst");
   const [items, setItems] = useState([]);
   const [expenseData, setExpenseData] = useState(null);
+  const [salaryData, setSalaryData] = useState(null);
   const reportState = isReport ? location.state || null : null;
   const [bill, setBill] = useState({
     clientName: "",
@@ -78,6 +80,32 @@ function Receipt() {
         console.error("Error parsing company print setup:", e);
       }
     }
+
+    const fetchSalaryDetails = async () => {
+      try {
+        let matchedSalary = location.state?.salary || null;
+
+        if (!matchedSalary) {
+          const response = await api("/api/user-salaries");
+          const data = await response.json();
+          const list = Array.isArray(data.salaries) ? data.salaries : [];
+          matchedSalary =
+            list.find((row) => String(row.salary_id) === String(id)) || null;
+        }
+
+        if (matchedSalary) {
+          setSalaryData(matchedSalary);
+          if (!printTriggeredRef.current) {
+            printTriggeredRef.current = true;
+            setTimeout(() => {
+              window.print();
+            }, 600);
+          }
+        }
+      } catch (error) {
+        console.error("Error fetching salary details:", error);
+      }
+    };
 
     const fetchExpenseDetails = async () => {
       try {
@@ -181,12 +209,14 @@ function Receipt() {
           window.print();
         }, 600);
       }
+    } else if (isSalary) {
+      fetchSalaryDetails();
     } else if (isExpense) {
       fetchExpenseDetails();
     } else {
       fetchBillDetails();
     }
-  }, [id, isExpense, isReport, location.state, reportState]);
+  }, [id, isExpense, isReport, isSalary, location.state, reportState]);
 
   const isTaxable = billType === "with_gst";
 
@@ -218,10 +248,14 @@ function Receipt() {
             {isReport
               ? reportState?.reportType === "expenses"
                 ? "GENERAL EXPENSES REPORT"
-                : "BILLING REPORT"
-              : isExpense
-                ? "EXPENSE VOUCHER"
-                : "CASH RECEIPT / DELIVERY RECEIPT"}
+                : reportState?.reportType === "salaries"
+                  ? "SALARY REPORT"
+                  : "BILLING REPORT"
+              : isSalary
+                ? "SALARY RECEIPT"
+                : isExpense
+                  ? "EXPENSE VOUCHER"
+                  : "CASH RECEIPT / DELIVERY RECEIPT"}
           </div>
 
           <div className="formal-receipt-cell">
@@ -237,9 +271,15 @@ function Receipt() {
           </div>
 
           <div className="formal-receipt-meta-wrap">
-            {!isReport && !isExpense && (
+            {!isReport && !isExpense && !isSalary && (
               <div className="formal-receipt-customer-line">
                 <strong>Customer:</strong> {bill.clientName}
+              </div>
+            )}
+            {isSalary && (
+              <div className="formal-receipt-customer-line">
+                <strong>Employee:</strong> {salaryData?.employee_name || "-"}
+                {salaryData?.place ? ` | Place: ${salaryData.place}` : ""}
               </div>
             )}
             {isExpense && (
@@ -261,19 +301,23 @@ function Receipt() {
                   <td>
                     {isReport
                       ? new Date().toLocaleDateString("en-GB")
-                      : isExpense
-                        ? (expenseData?.expense_date ? String(expenseData.expense_date).slice(0, 10) : "-")
-                        : bill.billDate}
+                      : isSalary
+                        ? (salaryData?.salary_date ? String(salaryData.salary_date).slice(0, 10) : "-")
+                        : isExpense
+                          ? (expenseData?.expense_date ? String(expenseData.expense_date).slice(0, 10) : "-")
+                          : bill.billDate}
                   </td>
                 </tr>
                 <tr>
-                  <th>{isReport ? "Records:" : isExpense ? "Voucher:" : "CR.No:"}</th>
+                  <th>{isReport ? "Records:" : isSalary ? "Slip.No:" : isExpense ? "Voucher:" : "CR.No:"}</th>
                   <td>
                     {isReport
                       ? (reportState?.reportData?.length || 0)
-                      : isExpense
-                        ? (expenseData?.voucher_no || id)
-                        : bill.billNumber}
+                      : isSalary
+                        ? `SAL-${String(salaryData?.salary_id || id).padStart(4, "0")}`
+                        : isExpense
+                          ? (expenseData?.voucher_no || id)
+                          : bill.billNumber}
                   </td>
                 </tr>
               </tbody>
@@ -296,6 +340,19 @@ function Receipt() {
                   <th>Amount</th>
                   <th>TDS</th>
                   <th>Net Amount</th>
+                </tr>
+              ) : reportState?.reportType === "salaries" ? (
+                <tr>
+                  <th>S.No</th>
+                  <th>Date</th>
+                  <th>Employee</th>
+                  <th>Salary Type</th>
+                  <th>Place</th>
+                  <th>Advance</th>
+                  <th>Wages</th>
+                  <th>Over Time</th>
+                  <th>Salary</th>
+                  <th>Sub Total</th>
                 </tr>
               ) : (
                 <tr>
@@ -333,6 +390,19 @@ function Receipt() {
                       <td className="formal-right">{Number(item.tds_amount || 0).toFixed(2)}</td>
                       <td className="formal-right"><strong>{Number(item.net_amount || 0).toFixed(2)}</strong></td>
                     </tr>
+                  ) : reportState.reportType === "salaries" ? (
+                    <tr key={item.salary_id || idx}>
+                      <td className="formal-center">{idx + 1}</td>
+                      <td className="formal-center">{item.salary_date ? String(item.salary_date).slice(0, 10) : "-"}</td>
+                      <td>{item.employee_name || "-"}</td>
+                      <td className="formal-center">{item.salary_type || "-"}</td>
+                      <td>{item.place || "-"}</td>
+                      <td className="formal-right">{Number(item.advance_amount || 0).toFixed(2)}</td>
+                      <td className="formal-right">{Number(item.wages || 0).toFixed(2)}</td>
+                      <td className="formal-right">{Number(item.over_time || 0).toFixed(2)}</td>
+                      <td className="formal-right">{Number(item.salary || 0).toFixed(2)}</td>
+                      <td className="formal-right"><strong>{Number(item.sub_total || 0).toFixed(2)}</strong></td>
+                    </tr>
                   ) : (
                     <tr key={item.bill_id || item.id || idx}>
                       <td className="formal-center">{idx + 1}</td>
@@ -357,6 +427,11 @@ function Receipt() {
                     <td colSpan={8} className="formal-summary-label">Overall Net Amount</td>
                     <td className="formal-right"><strong>{Number(reportState.overallGrandTotal || 0).toFixed(2)}</strong></td>
                   </tr>
+                ) : reportState.reportType === "salaries" ? (
+                  <tr className="formal-summary-row formal-grand-row">
+                    <td colSpan={9} className="formal-summary-label">Overall Sub Total</td>
+                    <td className="formal-right"><strong>{Number(reportState.overallGrandTotal || 0).toFixed(2)}</strong></td>
+                  </tr>
                 ) : (
                   <>
                     <tr className="formal-summary-row formal-grand-row">
@@ -366,6 +441,67 @@ function Receipt() {
                     </tr>
                   </>
                 )}
+              </tfoot>
+            )}
+          </table>
+        ) : isSalary ? (
+          <table className="formal-grid-table">
+            <thead>
+              <tr>
+                <th>S.No</th>
+                <th>Date</th>
+                <th>Employee</th>
+                <th>Salary Type</th>
+                <th>Place</th>
+                <th>Advance</th>
+                <th>Wages</th>
+                <th>Over Time</th>
+                <th>Salary</th>
+                <th>Sub Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              {!salaryData ? (
+                <tr>
+                  <td colSpan={10} className="formal-empty-cell">Salary details not found</td>
+                </tr>
+              ) : (
+                <tr>
+                  <td className="formal-center">1</td>
+                  <td className="formal-center">{salaryData.salary_date ? String(salaryData.salary_date).slice(0, 10) : "-"}</td>
+                  <td>{salaryData.employee_name || "-"}</td>
+                  <td className="formal-center">{salaryData.salary_type || "-"}</td>
+                  <td>{salaryData.place || "-"}</td>
+                  <td className="formal-right">{Number(salaryData.advance_amount || 0).toFixed(2)}</td>
+                  <td className="formal-right">{Number(salaryData.wages || 0).toFixed(2)}</td>
+                  <td className="formal-right">{Number(salaryData.over_time || 0).toFixed(2)}</td>
+                  <td className="formal-right">{Number(salaryData.salary || 0).toFixed(2)}</td>
+                  <td className="formal-right"><strong>{Number(salaryData.sub_total || 0).toFixed(2)}</strong></td>
+                </tr>
+              )}
+            </tbody>
+            {salaryData && (
+              <tfoot>
+                <tr className="formal-summary-row">
+                  <td colSpan={9} className="formal-summary-label">Salary</td>
+                  <td className="formal-right">{Number(salaryData.salary || 0).toFixed(2)}</td>
+                </tr>
+                <tr className="formal-summary-row">
+                  <td colSpan={9} className="formal-summary-label">Advance Amount</td>
+                  <td className="formal-right">{Number(salaryData.advance_amount || 0).toFixed(2)}</td>
+                </tr>
+                <tr className="formal-summary-row">
+                  <td colSpan={9} className="formal-summary-label">Wages</td>
+                  <td className="formal-right">{Number(salaryData.wages || 0).toFixed(2)}</td>
+                </tr>
+                <tr className="formal-summary-row">
+                  <td colSpan={9} className="formal-summary-label">Over Time</td>
+                  <td className="formal-right">{Number(salaryData.over_time || 0).toFixed(2)}</td>
+                </tr>
+                <tr className="formal-summary-row formal-grand-row">
+                  <td colSpan={9} className="formal-summary-label">Sub Total</td>
+                  <td className="formal-right"><strong>{Number(salaryData.sub_total || 0).toFixed(2)}</strong></td>
+                </tr>
               </tfoot>
             )}
           </table>
@@ -498,6 +634,22 @@ function Receipt() {
                 </span>
               )}
             </div>
+
+            {payments.some((p) => p.note) && (
+              <div className="formal-payment-summary" style={{ marginTop: "6px" }}>
+                <span>
+                  <strong>Note:</strong>{" "}
+                  {payments
+                    .filter((p) => p.note)
+                    .map((p) =>
+                      payments.length > 1
+                        ? `${p.note} (₹${Number(p.amount_paid || 0).toFixed(2)})`
+                        : p.note
+                    )
+                    .join(" | ")}
+                </span>
+              </div>
+            )}
           </>
         )}
 

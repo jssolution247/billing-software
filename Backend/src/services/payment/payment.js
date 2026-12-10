@@ -8,9 +8,10 @@ const PAYMENT_FILTER_FIELDS = [
   "bill_id",
   "payment_method",
   "transaction_reference",
+  "note",
 ];
 
-const LIKE_FIELDS = ["payment_method", "transaction_reference"];
+const LIKE_FIELDS = ["payment_method", "transaction_reference", "note"];
 
 async function listPayments(query = {}) {
   return getAll(BillingPayment, query, {
@@ -72,12 +73,18 @@ async function createPayment(body) {
     payment_method,
     transaction_reference,
     payment_date,
+    note,
   } = body;
 
   const amount = Number(amount_paid);
 
   if (!bill_id || !Number.isFinite(amount) || amount <= 0) {
     throw new Error("A valid bill and positive payment amount are required.");
+  }
+
+  const trimmedNote = String(note || "").trim();
+  if (!trimmedNote) {
+    throw new Error("Note is required.");
   }
 
   const bill = await Billing.findOne({
@@ -114,6 +121,7 @@ async function createPayment(body) {
     amount_paid: amount,
     payment_method: payment_method || "Cash",
     transaction_reference: transaction_reference || "",
+    note: trimmedNote,
     payment_date: payment_date || new Date(),
     status: STATUS.ACTIVE,
   });
@@ -124,6 +132,7 @@ async function createPayment(body) {
     payment_id: payment.payment_id,
     bill_id: Number(bill_id),
     paid_this_payment: amount,
+    note: trimmedNote,
     ...updatedBill,
   };
 }
@@ -134,7 +143,13 @@ async function createBulkPayment(body) {
     payment_method,
     transaction_reference,
     payment_date,
+    note,
   } = body;
+
+  const trimmedNote = String(note || "").trim();
+  if (!trimmedNote) {
+    throw new Error("Note is required.");
+  }
 
   if (!Array.isArray(payments) || payments.length === 0) {
     throw new Error("Select at least one bill.");
@@ -203,6 +218,7 @@ async function createBulkPayment(body) {
       payment_method,
       transaction_reference,
       payment_date,
+      note: String(item.note || trimmedNote).trim(),
     });
 
     results.push(result);

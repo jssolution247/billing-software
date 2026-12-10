@@ -28,6 +28,10 @@ const BillingPayment = sequelize.define('billing_payment', {
         type: DataTypes.STRING(100),
         allowNull: true
     },
+    note: {
+        type: DataTypes.STRING(500),
+        allowNull: true
+    },
     ...statusField()
 }, {
     tableName: 'billing_payment'

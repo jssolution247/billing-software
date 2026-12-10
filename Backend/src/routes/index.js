@@ -1,6 +1,8 @@
 const express = require('express');
 const authRoutes = require('./auth');
 const userRoutes = require('./auth/user');
+const employeeRoutes = require('./auth/employee');
+const userSalaryRoutes = require('./auth/userSalary');
 const customerRoutes = require('./customer');
 const itemRoutes = require('./item');
 const billingRoutes = require('./billing');
@@ -23,6 +25,8 @@ router.use('/expenses', expenseRoutes);
 
 router.use(auth);
 router.use('/users', userRoutes);
+router.use('/employees', employeeRoutes);
+router.use('/user-salaries', userSalaryRoutes);
 router.use('/customers', customerRoutes);
 router.use('/items', itemRoutes);
 router.use('/bills', billingRoutes);

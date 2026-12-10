@@ -58,6 +58,7 @@ function BulkPayment() {
     new Date().toISOString().slice(0, 10)
   );
   const [reference, setReference] = useState("");
+  const [note, setNote] = useState("");
   const [amounts, setAmounts] = useState(() =>
     Object.fromEntries(
       bills.map((bill) => [bill.id, Number(bill.pending || 0)])
@@ -105,6 +106,12 @@ function BulkPayment() {
       }
     }
 
+    const trimmedNote = String(note || "").trim();
+    if (!trimmedNote) {
+      setError("Please enter a note.");
+      return;
+    }
+
     setLoading(true);
 
     try {
@@ -116,6 +123,7 @@ function BulkPayment() {
           payment_method: paymentMethod,
           transaction_reference: reference,
           payment_date: paymentDate,
+          note: trimmedNote,
         }),
       });
 
@@ -176,6 +184,7 @@ function BulkPayment() {
         date: paymentDate,
         method: paymentMethod,
         reference,
+        note: trimmedNote,
         total: Number(data.total_paid ?? total),
         bills: detailedBills,
       });
@@ -317,6 +326,19 @@ function BulkPayment() {
                   placeholder="Optional"
                 />
               </label>
+
+              <label className="bulk-note-field">
+                <span>
+                  Note : <span className="bulk-required">*</span>
+                </span>
+                <input
+                  type="text"
+                  required
+                  value={note}
+                  onChange={(event) => setNote(event.target.value)}
+                  placeholder="Enter payment note"
+                />
+              </label>
             </div>
 
             {error && <p className="bulk-error">{error}</p>}
@@ -404,6 +426,12 @@ function BulkPayment() {
                 <div>
                   <span>REFERENCE NUMBER</span>
                   <strong>{receipt.reference}</strong>
+                </div>
+              )}
+              {receipt.note && (
+                <div>
+                  <span>NOTE</span>
+                  <strong>{receipt.note}</strong>
                 </div>
               )}
             </div>

@@ -218,6 +218,8 @@ function AddBill() {
   const [productSearchQueries, setProductSearchQueries] = useState({});
   const [localLoadingCharges, setLocalLoadingCharges] = useState("0");
   const [discount, setDiscount] = useState("0");
+  const [saving, setSaving] = useState(false);
+  const isSubmittingRef = useRef(false);
 
   const [form, setForm] = useState({
     customer_id: "",
@@ -521,6 +523,8 @@ const totalAmount = filledItems.reduce(
 
   // Save bill.
   const handleSaveBill = async () => {
+    if (isSubmittingRef.current || saving) return;
+
     const billCustomerId =
       selectedBillCustomer === "from" ? fromCustomerId : toCustomerId;
 
@@ -626,6 +630,9 @@ const totalAmount = filledItems.reduce(
       return;
     }
 
+    isSubmittingRef.current = true;
+    setSaving(true);
+
     try {
       const response = await api("/api/bills", {
         method: "POST",
@@ -650,6 +657,7 @@ const totalAmount = filledItems.reduce(
       if (response.ok && data.success) {
         toast.success("Bill generated successfully!");
         navigate("/billing");
+        return;
       } else {
         toast.error(
           "Failed to generate bill: " +
@@ -660,6 +668,9 @@ const totalAmount = filledItems.reduce(
       console.error("Error connecting to backend:", error);
       toast.error("Could not connect to the backend server.");
     }
+
+    isSubmittingRef.current = false;
+    setSaving(false);
   };
 
   return (
@@ -1079,6 +1090,7 @@ const totalAmount = filledItems.reduce(
             type="button"
             className="cancel-button"
             onClick={() => navigate("/billing")}
+            disabled={saving}
           >
             Cancel
           </button>
@@ -1087,8 +1099,9 @@ const totalAmount = filledItems.reduce(
             type="button"
             className="save-button"
             onClick={handleSaveBill}
+            disabled={saving}
           >
-            Save Bill
+            {saving ? "Saving..." : "Save Bill"}
           </button>
         </div>
       </form>

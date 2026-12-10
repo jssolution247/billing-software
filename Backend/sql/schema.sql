@@ -156,12 +156,52 @@ CREATE TABLE IF NOT EXISTS billing_payment (
     payment_method VARCHAR(50) NULL,
     payment_date DATETIME NULL,
     transaction_reference VARCHAR(100) NULL,
+    note VARCHAR(500) NULL,
     status TINYINT NOT NULL DEFAULT 1,
     created_at DATETIME NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (payment_id),
     KEY idx_billing_payment_bill_id (bill_id),
     CONSTRAINT billing_payment_ibfk_1 FOREIGN KEY (bill_id) REFERENCES billing (bill_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS employees (
+    employee_id INT NOT NULL AUTO_INCREMENT,
+    title VARCHAR(10) NULL,
+    employee_name VARCHAR(150) NOT NULL,
+    date_of_birth DATE NULL,
+    mobile_number VARCHAR(20) NULL,
+    blood_group VARCHAR(10) NULL,
+    licence VARCHAR(100) NULL,
+    id_proof VARCHAR(100) NULL,
+    role_name VARCHAR(100) NULL,
+    salary DECIMAL(12,2) NOT NULL DEFAULT 0,
+    password_hash VARCHAR(255) NULL,
+    status TINYINT NOT NULL DEFAULT 1,
+    created_at DATETIME NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (employee_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS user_salary (
+    salary_id INT NOT NULL AUTO_INCREMENT,
+    salary_date DATE NOT NULL,
+    user_id INT NULL,
+    employee_id INT NULL,
+    employee_name VARCHAR(150) NOT NULL,
+    salary_type VARCHAR(30) NOT NULL DEFAULT 'Month wise',
+    advance_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+    place VARCHAR(150) NULL,
+    wages DECIMAL(12,2) NOT NULL DEFAULT 0,
+    over_time DECIMAL(12,2) NOT NULL DEFAULT 0,
+    salary DECIMAL(12,2) NOT NULL DEFAULT 0,
+    sub_total DECIMAL(12,2) NOT NULL DEFAULT 0,
+    status TINYINT NOT NULL DEFAULT 1,
+    created_at DATETIME NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (salary_id),
+    KEY idx_user_salary_user_id (user_id),
+    CONSTRAINT user_salary_ibfk_1 FOREIGN KEY (user_id) REFERENCES users (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- =============================================================================

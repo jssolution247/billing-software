@@ -26,6 +26,9 @@ import PrintSetup from "./components/PrintSetup";
 import Receipt from "./components/Receipt";
 import BulkPayment from "./pages/Billing/BulkPayment";
 import Generalexpences from "./pages/Generalexpences/Generalexpences";
+import Users from "./pages/Users/Users";
+import AddUser from "./pages/Users/AddUser";
+import UserSalary from "./pages/Users/UserSalary";
 
 function ProtectedRoute({ children }) {
   const isLoggedIn = localStorage.getItem("isLoggedIn");
@@ -203,6 +206,54 @@ function App() {
             <ProtectedRoute>
               <AppLayout>
                 <ReferenceNumber />
+              </AppLayout>
+            </ProtectedRoute>
+          }
+        />
+
+        {/* USERS */}
+        <Route
+          path="/users"
+          element={
+            <ProtectedRoute>
+              <AppLayout>
+                <Users />
+              </AppLayout>
+            </ProtectedRoute>
+          }
+        />
+
+        {/* ADD USER / EMPLOYEE */}
+        <Route
+          path="/users/add"
+          element={
+            <ProtectedRoute>
+              <AppLayout>
+                <AddUser />
+              </AppLayout>
+            </ProtectedRoute>
+          }
+        />
+
+        {/* EDIT USER / EMPLOYEE */}
+        <Route
+          path="/users/edit/:id"
+          element={
+            <ProtectedRoute>
+              <AppLayout>
+                <AddUser />
+              </AppLayout>
+            </ProtectedRoute>
+          }
+        />
+
+        {/* USER SALARY */}
+        <Route
+          path="/user-salary"
+          element={
+            <ProtectedRoute>
+              <AppLayout>
+                <UserSalary />
               </AppLayout>
             </ProtectedRoute>
           }

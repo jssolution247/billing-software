@@ -6,8 +6,11 @@ const {
   Customer,
   CompanyMaster,
   Expense,
-  ExpenseCategory
+  ExpenseCategory,
+  UserSalary,
+  Employee
 } = require("../../models");
+const { activeWhere } = require("../../utils/status");
 
 async function getReportCompanies() {
   const [masterCompanies, customerCompanies] = await Promise.all([
@@ -198,8 +201,69 @@ async function getExpensesReport(filters = {}) {
   });
 }
 
+async function getSalaryReport(filters = {}) {
+  const { fromDate, toDate, employee_id, salary_type } = filters;
+
+  const where = activeWhere();
+
+  if (fromDate || toDate) {
+    where.salary_date = {};
+
+    if (fromDate) {
+      where.salary_date[Op.gte] = fromDate;
+    }
+
+    if (toDate) {
+      where.salary_date[Op.lte] = toDate;
+    }
+  }
+
+  if (employee_id) {
+    const id = Number(employee_id);
+    if (!Number.isInteger(id) || id <= 0) {
+      throw new Error("Invalid employee selected");
+    }
+    where.employee_id = id;
+  }
+
+  if (salary_type) {
+    where.salary_type = String(salary_type).trim();
+  }
+
+  const rows = await UserSalary.findAll({
+    where,
+    include: [
+      {
+        model: Employee,
+        as: "employeeRecord",
+        required: false,
+        attributes: ["employee_id", "employee_name"]
+      }
+    ],
+    order: [["salary_date", "DESC"], ["salary_id", "DESC"]]
+  });
+
+  return rows.map((row) => {
+    const plain = row.get({ plain: true });
+    return {
+      salary_id: plain.salary_id,
+      salary_date: plain.salary_date,
+      employee_id: plain.employee_id,
+      employee_name: plain.employee_name || plain.employeeRecord?.employee_name || "-",
+      salary_type: plain.salary_type,
+      advance_amount: Number(plain.advance_amount || 0),
+      place: plain.place || "",
+      wages: Number(plain.wages || 0),
+      over_time: Number(plain.over_time || 0),
+      salary: Number(plain.salary || 0),
+      sub_total: Number(plain.sub_total || 0)
+    };
+  });
+}
+
 module.exports = {
   getReportCompanies,
   getBillingReport,
-  getExpensesReport
+  getExpensesReport,
+  getSalaryReport
 };

@@ -73,6 +73,10 @@ function Sidebar() {
 
         </div>
 
+        <NavLink to="/users" className="menu-item">
+          Users
+        </NavLink>
+
         <NavLink to="/products" className="menu-item">
           Products / Billing Services
         </NavLink>
@@ -92,7 +96,11 @@ function Sidebar() {
         <NavLink to="/generalexpences" className="menu-item">
           General Expences
         </NavLink>
-        
+
+        <NavLink to="/user-salary" className="menu-item">
+          User Salary
+        </NavLink>
+
         <NavLink
           to="/settings"
           className="menu-item"

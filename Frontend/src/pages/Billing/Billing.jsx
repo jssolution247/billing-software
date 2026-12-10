@@ -172,7 +172,16 @@ const filteredBills = bills.filter((bill) => {
   const currentBills = filteredBills.slice(indexOfFirstRecord, indexOfLastRecord);
 
   
+  const selectableVisibleIds = currentBills
+    .filter((bill) => bill.pending > 0 && Number(bill.status) !== 2)
+    .map((bill) => bill.id);
+
   const toggleBillSelection = (billId) => {
+    const targetBill = bills.find((bill) => bill.id === billId);
+    if (!targetBill || targetBill.pending <= 0 || Number(targetBill.status) === 2) {
+      return;
+    }
+
     setSelectedBillIds((prev) =>
       prev.includes(billId)
         ? prev.filter((id) => id !== billId)
@@ -181,15 +190,14 @@ const filteredBills = bills.filter((bill) => {
   };
 
   const toggleSelectAll = () => {
-    const visibleIds = currentBills.map((bill) => bill.id);
     const allVisibleSelected =
-      visibleIds.length > 0 &&
-      visibleIds.every((id) => selectedBillIds.includes(id));
+      selectableVisibleIds.length > 0 &&
+      selectableVisibleIds.every((id) => selectedBillIds.includes(id));
 
     setSelectedBillIds((prev) =>
       allVisibleSelected
-        ? prev.filter((id) => !visibleIds.includes(id))
-        : [...new Set([...prev, ...visibleIds])]
+        ? prev.filter((id) => !selectableVisibleIds.includes(id))
+        : [...new Set([...prev, ...selectableVisibleIds])]
     );
   };
 
@@ -391,13 +399,14 @@ const filteredBills = bills.filter((bill) => {
   <th>
     <input
       type="checkbox"
-      aria-label="Select all visible bills"
+      aria-label="Select all visible pending bills"
       checked={
-        currentBills.length > 0 &&
-        currentBills.every((bill) =>
-          selectedBillIds.includes(bill.id)
+        selectableVisibleIds.length > 0 &&
+        selectableVisibleIds.every((id) =>
+          selectedBillIds.includes(id)
         )
       }
+      disabled={selectableVisibleIds.length === 0}
       onChange={toggleSelectAll}
     />
   </th>
@@ -435,7 +444,7 @@ const filteredBills = bills.filter((bill) => {
       aria-label={`Select bill ${bill.billNumber}`}
       checked={selectedBillIds.includes(bill.id)}
       onChange={() => toggleBillSelection(bill.id)}
-      disabled={bill.pending <= 0}
+      disabled={bill.pending <= 0 || Number(bill.status) === 2}
     />
   </td>
 

@@ -123,7 +123,8 @@ async function getBillById(id) {
         amount_paid: payment.amount_paid,
         payment_method: payment.payment_method,
         payment_date: payment.payment_date,
-        transaction_reference: payment.transaction_reference
+        transaction_reference: payment.transaction_reference,
+        note: payment.note || ''
     }))
 };
 }

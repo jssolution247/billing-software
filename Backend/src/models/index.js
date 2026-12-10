@@ -5,6 +5,8 @@ const { Billing, BillingDetails } = require('./billing');
 const { BillingPayment } = require('./payment');
 const { Role, RolePermission } = require('./role');
 const { User } = require('./auth');
+const Employee = require('./auth/employee');
+const UserSalary = require('./auth/userSalary');
 const CompanyMaster = require('./companyMaster');
 const { Expense, ExpenseCategory } = require('./expense');
 
@@ -85,6 +87,23 @@ RolePermission.belongsTo(Role, {
     as: 'role'
 });
 
+User.hasMany(UserSalary, {
+    foreignKey: 'user_id',
+    as: 'salaries'
+});
+UserSalary.belongsTo(User, {
+    foreignKey: 'user_id',
+    as: 'employee'
+});
+Employee.hasMany(UserSalary, {
+    foreignKey: 'employee_id',
+    as: 'salaries'
+});
+UserSalary.belongsTo(Employee, {
+    foreignKey: 'employee_id',
+    as: 'employeeRecord'
+});
+
 module.exports = {
     sequelize,
     Customer,
@@ -98,6 +117,8 @@ module.exports = {
     Role,
     RolePermission,
     User,
+    Employee,
+    UserSalary,
     Expense,
     ExpenseCategory
 };

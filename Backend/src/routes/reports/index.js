@@ -4,7 +4,8 @@ const express = require("express");
 const {
   reportCompanies,
   billingReport,
-  expensesReport
+  expensesReport,
+  salaryReport
 } = require("../../controllers/reports");
 
 const router = express.Router();
@@ -12,5 +13,6 @@ const router = express.Router();
 router.get("/companies", reportCompanies);
 router.get("/billing", billingReport);
 router.get("/expenses", expensesReport);
+router.get("/salaries", salaryReport);
 
 module.exports = router;

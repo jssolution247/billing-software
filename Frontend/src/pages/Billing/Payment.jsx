@@ -16,6 +16,7 @@ function Payment({ onClose, bill }) {
     amount: "",
     paymentMode: "",
     refNumber: "",
+    note: "",
   });
 
   // Populate form fields automatically when the bill prop changes/loads
@@ -44,6 +45,12 @@ function Payment({ onClose, bill }) {
   const handlePaymentSubmit = async (e) => {
     e.preventDefault();
     const billId = bill ? (bill.id || bill.bill_id) : 1;
+    const trimmedNote = String(form.note || "").trim();
+
+    if (!trimmedNote) {
+      toast.warning("Please enter a note.");
+      return;
+    }
 
     try {
       const response = await api("/api/payments", {
@@ -54,6 +61,7 @@ function Payment({ onClose, bill }) {
           payment_method: form.paymentMode,
           transaction_reference: form.refNumber,
           payment_date: form.paymentDate,
+          note: trimmedNote,
         }),
       });
 
@@ -195,6 +203,20 @@ function Payment({ onClose, bill }) {
                 name="refNumber"
                 value={form.refNumber}
                 onChange={handleChange}
+              />
+            </div>
+
+            <div className="payment-detail-field">
+              <label>
+                Note : <span style={{ color: "#dc2626" }}>*</span>
+              </label>
+              <input
+                type="text"
+                name="note"
+                value={form.note}
+                onChange={handleChange}
+                placeholder="Enter note"
+                required
               />
             </div>
           </div>

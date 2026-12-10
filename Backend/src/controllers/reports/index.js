@@ -29,8 +29,18 @@ const expensesReport = asyncHandler(async (req, res) => {
   });
 });
 
+const salaryReport = asyncHandler(async (req, res) => {
+  const data = await reportService.getSalaryReport(req.query);
+
+  res.json({
+    success: true,
+    data
+  });
+});
+
 module.exports = {
   reportCompanies,
   billingReport,
-  expensesReport
+  expensesReport,
+  salaryReport
 };
