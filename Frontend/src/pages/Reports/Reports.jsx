@@ -1,13 +1,15 @@
-
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../../api/client";
 import "./Reports.css";
+import { buildPaymentDetailRows } from "../../utils/paymentDetailRows";
+import { formatDateDMY, getBillFrom, getBillTo } from "../../utils/billingReport";
 
 const REPORT_OPTIONS = [
   { value: "billing", label: "Billing Report" },
   { value: "expenses", label: "General Expenses Report" },
   { value: "salaries", label: "Salary Report" },
+  { value: "payment_details", label: "Payment Bill Details Report" },
 ];
 
 function SearchableSelect({
@@ -147,22 +149,22 @@ function Reports() {
   // ==============================
 
   const loadCustomers = async () => {
-  try {
-    const response = await api("/api/customers");
-    const result = await response.json();
+    try {
+      const response = await api("/api/customers");
+      const result = await response.json();
 
-    if (!response.ok) {
-      throw new Error(result.error || "Failed to load customers");
+      if (!response.ok) {
+        throw new Error(result.error || "Failed to load customers");
+      }
+
+      console.log("Customers:", result.customers);
+
+      setCustomers(result.customers || []);
+    } catch (error) {
+      console.error("Customer loading error:", error);
+      setError(error.message);
     }
-
-    console.log("Customers:", result.customers);
-
-    setCustomers(result.customers || []);
-  } catch (error) {
-    console.error("Customer loading error:", error);
-    setError(error.message);
-  }
-};
+  };
 
   // ==============================
   // LOAD COMPANY DROPDOWN
@@ -245,6 +247,17 @@ function Reports() {
     };
 
     loadDropdowns();
+
+    // Reload customers when the user comes back to this tab, so customers
+    // added on another screen appear without refreshing the page.
+    const handleWindowFocus = () => {
+      loadCustomers();
+    };
+
+    window.addEventListener("focus", handleWindowFocus);
+    return () => {
+      window.removeEventListener("focus", handleWindowFocus);
+    };
   }, []);
 
   // ==============================
@@ -348,6 +361,19 @@ function Reports() {
     );
   };
 
+  const loadPaymentDetailsReport = async () => {
+    const params = new URLSearchParams();
+    if (fromDate) params.append("fromDate", fromDate);
+    if (toDate) params.append("toDate", toDate);
+    if (selectedFromCustomer) params.append("customer_id", selectedFromCustomer);
+    if (paymentStatus) params.append("payment_status", paymentStatus);
+
+    const response = await api(`/api/reports/payment-details?${params.toString()}`);
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Failed to load payment bill details report");
+    setReportData(Array.isArray(result.data) ? result.data : []);
+  };
+
   // ==============================
   // SEARCH REPORT
   // ==============================
@@ -404,8 +430,19 @@ function Reports() {
         );
       }
 
+      if (
+        reportType === "payment_details" &&
+        fromCustomerSearch.trim() &&
+        fromCustomerSearch.trim().toLowerCase() !== "all customers" &&
+        !selectedFromCustomer
+      ) {
+        throw new Error("Please select a valid Customer");
+      }
+
       if (reportType === "billing") {
         await loadBillingReport();
+      } else if (reportType === "payment_details") {
+        await loadPaymentDetailsReport();
       } else if (reportType === "salaries") {
         await loadSalaryReport();
       } else {
@@ -580,7 +617,7 @@ function Reports() {
   const overallGrandTotal = useMemo(() => {
     return reportData.reduce((sum, item) => {
       const value =
-        reportType === "billing"
+        reportType === "billing" || reportType === "payment_details"
           ? item.grand_total
           : reportType === "salaries"
             ? item.sub_total
@@ -588,7 +625,15 @@ function Reports() {
       return sum + Number(value || 0);
     }, 0);
   }, [reportData, reportType]);
+  const totalPending = useMemo(() => {
+    if (reportType !== "payment_details") return 0;
+    return reportData.reduce((sum, item) => sum + Number(item.pending_amount || 0), 0);
+  }, [reportData, reportType]);
 
+  const paymentDetailRows = useMemo(
+    () => (reportType === "payment_details" ? buildPaymentDetailRows(reportData) : []),
+    [reportData, reportType]
+  );
   const formatAmount = (value) => {
     return Number(value || 0).toLocaleString("en-IN", {
       style: "currency",
@@ -602,32 +647,30 @@ function Reports() {
   // FORMAT DATE
   // ==============================
 
-  const formatDate = (value) => {
-    if (!value) return "-";
-    return String(value).slice(0, 10);
-  };
+  const formatDate = (value) => formatDateDMY(value);
 
   // ==============================
   // PRINT REPORT
   // ==============================
 
-const handlePrint = () => {
-  if (!reportData || reportData.length === 0) {
-    alert("Please search and load report data before printing.");
-    return;
-  }
+  const handlePrint = () => {
+    if (!reportData || reportData.length === 0) {
+      alert("Please search and load report data before printing.");
+      return;
+    }
 
-  navigate(`/receipt/${reportType || "report"}?type=report`, {
-    state: {
-      reportType,
-      reportData,
-      overallGrandTotal,
-      fromDate,
-      toDate,
-      paymentStatus,
-    },
-  });
-};
+    navigate(`/receipt/${reportType || "report"}?type=report`, {
+      state: {
+        reportType,
+        reportData,
+        overallGrandTotal,
+        totalPending,
+        fromDate,
+        toDate,
+        paymentStatus,
+      },
+    });
+  };
 
 
   return (
@@ -669,7 +712,39 @@ const handlePrint = () => {
             </div>
           )}
 
+          {reportType === "payment_details" && (
+            <div className="report-status-field">
+              <label htmlFor="payment-details-status-select">Payment Status</label>
+              <select id="payment-details-status-select" value={paymentStatus}
+                onChange={(e) => setPaymentStatus(e.target.value)}>
+                <option value="">Select All</option>
+                <option value="paid">Paid</option>
+                <option value="partial">Partial</option>
+                <option value="pending">Pending</option>
+              </select>
+            </div>
+          )}
+
         </div>
+
+        {reportType === "payment_details" && (
+          <SearchableSelect
+            id="payment-details-customer-search"
+            label="Customer Name"
+            placeholder="Type to search customer..."
+            searchText={fromCustomerSearch}
+            selectedValue={selectedFromCustomer}
+            options={customerOptions}
+            onSearchChange={handleFromCustomerSearchInput}
+            onSelect={(option) => {
+              setSelectedFromCustomer(option.value);
+              setFromCustomerSearch(option.value ? option.label : "");
+            }}
+            disabled={dropdownLoading}
+            emptyMessage="No matching customer found."
+            className="report-single-filter"
+          />
+        )}
 
         {/* BILLING FROM (CUSTOMER) & TO (COMPANY) SEARCHABLE INPUTS */}
 
@@ -820,9 +895,10 @@ const handlePrint = () => {
         <h3>
           {reportType === "billing"
             ? "Billing Report"
-            : reportType === "salaries"
-              ? "Salary Report"
-              : "General Expenses Report"}
+            : reportType === "payment_details" ? "Payment Bill Details Report"
+              : reportType === "salaries"
+                ? "Salary Report"
+                : "General Expenses Report"}
         </h3>
 
         <p>
@@ -833,8 +909,44 @@ const handlePrint = () => {
           <p>Loading report...</p>
         ) : reportData.length === 0 ? (
           <p>No records found. Select filters and click Search.</p>
+        ) : reportType === "payment_details" ? (
+          <div className="report-table-wrapper">
+            <table className="report-table">
+              <thead>
+                <tr>
+                  <th>Date</th><th>Bill Number</th><th>Customer</th>
+                  <th>Grand Total</th><th>Pending Amount</th><th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {paymentDetailRows.map((row) =>
+                  row.type === "note" ? (
+                    <tr key={row.key} className="report-note-row">
+                      <td colSpan={6}><strong>Note :</strong> {row.note}</td>
+                    </tr>
+                  ) : (
+                    <tr key={row.key}>
+                      <td>{formatDate(row.bill.bill_date)}</td>
+                      <td>{row.bill.bill_number || "-"}</td>
+                      <td>{row.bill.customer_name || "-"}</td>
+                      <td>{formatAmount(row.bill.grand_total)}</td>
+                      <td>{formatAmount(row.bill.pending_amount)}</td>
+                      <td>{row.bill.payment_status || "Pending"}</td>
+                    </tr>
+                  )
+                )}
+              </tbody>
+              <tfoot>
+                <tr className="report-total-row">
+                  <td colSpan={3} className="report-total-label">Total</td>
+                  <td className="report-total-value">{formatAmount(overallGrandTotal)}</td>
+                  <td className="report-total-value">{formatAmount(totalPending)}</td>
+                  <td></td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
         ) : (
-
           <div className="report-table-wrapper">
 
             <table className="report-table">
@@ -846,7 +958,8 @@ const handlePrint = () => {
                   <tr>
                     <th>Bill Number</th>
                     <th>Date</th>
-                    <th>Customer</th>
+                    <th>From</th>
+                    <th>To</th>
                     <th>Subtotal</th>
                     <th>Local / Loading Charges</th>
                     <th>Discount</th>
@@ -907,10 +1020,11 @@ const handlePrint = () => {
                       </td>
 
                       <td>
-                        {item.customer?.customer_name ||
-                          item.customer?.name ||
-                          item.customer_name ||
-                          "-"}
+                        {getBillFrom(item)}
+                      </td>
+
+                      <td>
+                        {getBillTo(item)}
                       </td>
 
                       <td>
@@ -1068,7 +1182,7 @@ const handlePrint = () => {
               <tfoot>
                 {reportType === "billing" ? (
                   <tr className="report-total-row">
-                    <td colSpan={6} className="report-total-label">
+                    <td colSpan={7} className="report-total-label">
                       Overall Grand Total
                     </td>
                     <td className="report-total-value">

@@ -3,6 +3,12 @@ import { useLocation, useNavigate, useParams, useSearchParams } from "react-rout
 import { api } from "../api/client";
 import vete from "../assets/Vete.png";
 import "./Receipt.css";
+import vetrivelavanLogo from "../assets/Vete.png";
+import {
+  buildBillingPrintRows,
+  getBillingPrintTotals,
+} from "../utils/billingReport";
+import { buildPaymentDetailRows } from "../utils/paymentDetailRows";
 
 function Receipt() {
   const navigate = useNavigate();
@@ -19,6 +25,7 @@ function Receipt() {
   const [expenseData, setExpenseData] = useState(null);
   const [salaryData, setSalaryData] = useState(null);
   const reportState = isReport ? location.state || null : null;
+  const isBillingReport = isReport && reportState?.reportType === "billing";
   const [bill, setBill] = useState({
     clientName: "",
     billNumber: "",
@@ -245,12 +252,16 @@ function Receipt() {
         {/* ================= CLASSIC HEADER ================= */}
         <div className="formal-receipt-header">
           <div className="formal-receipt-subtitle">
-            {isReport
+            {isBillingReport
+              ? "CASH RECEIPT / DELIVERY RECEIPT"
+              : isReport
               ? reportState?.reportType === "expenses"
                 ? "GENERAL EXPENSES REPORT"
                 : reportState?.reportType === "salaries"
                   ? "SALARY REPORT"
-                  : "BILLING REPORT"
+                  : reportState?.reportType === "payment_details"
+                    ? "PAYMENT BILL DETAILS REPORT"
+                    : "BILLING REPORT"
               : isSalary
                 ? "SALARY RECEIPT"
                 : isExpense
@@ -262,12 +273,22 @@ function Receipt() {
             Cell.No:{companyInfo.phone}
           </div>
 
-          <h1 className="formal-receipt-company">{companyInfo.name}</h1>
+          {isBillingReport && (
+            <img
+              src={vetrivelavanLogo}
+              alt={`${companyInfo.name} logo`}
+              className="formal-receipt-logo"
+            />
+          )}
 
-          <div className="formal-receipt-address">
-            {String(companyInfo.address || "")
-              .replace(/,\s*\r?\n+/g, ", ")
-              .replace(/\r?\n+/g, ", ")}
+          <div className={isBillingReport ? "formal-receipt-title-block with-logo" : "formal-receipt-title-block"}>
+            <h1 className="formal-receipt-company">{companyInfo.name}</h1>
+
+            <div className="formal-receipt-address">
+              {String(companyInfo.address || "")
+                .replace(/,\s*\r?\n+/g, ", ")
+                .replace(/\r?\n+/g, ", ")}
+            </div>
           </div>
 
           <div className="formal-receipt-meta-wrap">
@@ -288,7 +309,7 @@ function Receipt() {
                 {expenseData?.remarks ? ` | Remarks: ${expenseData.remarks}` : ""}
               </div>
             )}
-            {isReport && (
+            {isReport && !(isBillingReport && !reportState?.fromDate && !reportState?.toDate) && (
               <div className="formal-receipt-customer-line">
                 <strong>Period:</strong> {reportState?.fromDate || "All"} to {reportState?.toDate || "All"}
               </div>
@@ -309,9 +330,11 @@ function Receipt() {
                   </td>
                 </tr>
                 <tr>
-                  <th>{isReport ? "Records:" : isSalary ? "Slip.No:" : isExpense ? "Voucher:" : "CR.No:"}</th>
+                  <th>{isBillingReport ? "CR.No:" : isReport ? "Records:" : isSalary ? "Slip.No:" : isExpense ? "Voucher:" : "CR.No:"}</th>
                   <td>
-                    {isReport
+                    {isBillingReport
+                      ? ""
+                      : isReport
                       ? (reportState?.reportData?.length || 0)
                       : isSalary
                         ? `SAL-${String(salaryData?.salary_id || id).padStart(4, "0")}`
@@ -326,7 +349,122 @@ function Receipt() {
         </div>
 
         {/* ================= MAIN TABLE ================= */}
-        {isReport ? (
+        {isBillingReport ? (
+          <table className="formal-grid-table">
+            <thead>
+              <tr>
+                <th>S.No</th>
+                <th>Date</th>
+                <th>From</th>
+                <th>To</th>
+                <th>Invoice.No</th>
+                <th>Product</th>
+                <th>No.of.Art</th>
+                <th>Weight</th>
+                <th>Tariff Rs. P</th>
+                <th>L.R.Freight Rs. P</th>
+                <th>Total Rs.</th>
+              </tr>
+            </thead>
+            <tbody>
+              {buildBillingPrintRows(reportState.reportData || []).map((row, index) => (
+                <tr key={row.key}>
+                  <td className="formal-center">{index + 1}</td>
+                  {row.dateRowSpan > 0 && (
+                    <td className="formal-center" rowSpan={row.dateRowSpan} style={{ verticalAlign: "middle" }}>
+                      {row.date}
+                    </td>
+                  )}
+                  <td className="formal-center">{row.from}</td>
+                  <td className="formal-center">{row.to}</td>
+                  <td className="formal-center">{row.invoiceNo}</td>
+                  <td className="formal-center">{row.product}</td>
+                  <td className="formal-center">{row.articles}</td>
+                  <td className="formal-center">{row.weight}</td>
+                  <td className="formal-center">{row.tariff}</td>
+                  <td className="formal-right">{Number(row.freight).toFixed(2)}</td>
+                  <td className="formal-right">{Math.round(row.total)}</td>
+                </tr>
+              ))}
+            </tbody>
+            {(() => {
+              const totals = getBillingPrintTotals(reportState.reportData || []);
+              const hasExtras = totals.localLoading > 0 || totals.discount > 0;
+              return (
+                <tfoot>
+                  <tr className="formal-summary-row formal-grand-row">
+                    <td colSpan={10} className="formal-summary-label">Sub. Total</td>
+                    <td className="formal-right"><strong>{Math.round(totals.subTotal)}</strong></td>
+                  </tr>
+                  {totals.localLoading > 0 && (
+                    <tr className="formal-summary-row">
+                      <td colSpan={10} className="formal-summary-label">Local/Loading Charges</td>
+                      <td className="formal-right">{Math.round(totals.localLoading)}</td>
+                    </tr>
+                  )}
+                  {totals.discount > 0 && (
+                    <tr className="formal-summary-row">
+                      <td colSpan={10} className="formal-summary-label">Discount</td>
+                      <td className="formal-right">{Math.round(totals.discount)}</td>
+                    </tr>
+                  )}
+                  {hasExtras && (
+                    <tr className="formal-summary-row formal-grand-row">
+                      <td colSpan={10} className="formal-summary-label">Grand Total</td>
+                      <td className="formal-right"><strong>{Math.round(totals.grandTotal)}</strong></td>
+                    </tr>
+                  )}
+                </tfoot>
+              );
+            })()}
+          </table>
+        ) : isReport && reportState?.reportType === "payment_details" ? (
+          <table className="formal-grid-table">
+            <thead>
+              <tr>
+                <th>S.No</th>
+                <th>Date</th>
+                <th>Bill Number</th>
+                <th>Customer</th>
+                <th>Grand Total</th>
+                <th>Pending Amount</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(() => {
+                let serial = 0;
+                return buildPaymentDetailRows(reportState.reportData || []).map((row) =>
+                  row.type === "note" ? (
+                    <tr key={row.key}>
+                      <td colSpan={7} style={{ fontWeight: "bold", whiteSpace: "normal", wordBreak: "break-word" }}>
+                        Note : {row.note}
+                      </td>
+                    </tr>
+                  ) : (
+                    <tr key={row.key}>
+                      <td className="formal-center">{++serial}</td>
+                      <td className="formal-center">{row.bill.bill_date ? String(row.bill.bill_date).slice(0, 10) : "-"}</td>
+                      <td className="formal-center">{row.bill.bill_number || "-"}</td>
+                      <td>{row.bill.customer_name || "-"}</td>
+                      <td className="formal-right">{Number(row.bill.grand_total || 0).toFixed(2)}</td>
+                      <td className="formal-right">{Number(row.bill.pending_amount || 0).toFixed(2)}</td>
+                      <td className="formal-center">{row.bill.payment_status || "Pending"}</td>
+                    </tr>
+                  )
+                );
+              })()}
+            </tbody>
+            <tfoot>
+              <tr className="formal-summary-row formal-grand-row">
+                <td colSpan={4} className="formal-summary-label">Total</td>
+                <td className="formal-right"><strong>{Number(reportState.overallGrandTotal || 0).toFixed(2)}</strong></td>
+                <td className="formal-right"><strong>{Number(reportState.totalPending || 0).toFixed(2)}</strong></td>
+                <td></td>
+              </tr>
+            </tfoot>
+          </table>
+        ) : isReport ? (
           <table className="formal-grid-table">
             <thead>
               {reportState?.reportType === "expenses" ? (

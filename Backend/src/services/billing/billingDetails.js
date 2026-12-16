@@ -236,6 +236,7 @@ if (isCustomProduct) {
             quantity: qty,
             unit_price: Number(unitPrice.toFixed(2)),
             weight_kg: weightKg,
+            uom: String(cartItem.uom || product.uom || '').trim().slice(0, 20) || null,
             net_amount: netAmt,
             cgst_amount: 0,
             sgst_amount: 0,

@@ -24,9 +24,31 @@ async function ensureBillingColumns(sequelize) {
         });
     }
 
+    if (!table.from_customer_id) {
+        await queryInterface.addColumn('billing', 'from_customer_id', {
+            type: DataTypes.INTEGER,
+            allowNull: true,
+        });
+    }
+
+    if (!table.to_customer_id) {
+        await queryInterface.addColumn('billing', 'to_customer_id', {
+            type: DataTypes.INTEGER,
+            allowNull: true,
+        });
+    }
+
     if (!table.invoice_number) {
         await queryInterface.addColumn('billing', 'invoice_number', {
             type: DataTypes.STRING(50),
+            allowNull: true,
+        });
+    }
+
+    const detailsTable = await queryInterface.describeTable('billing_details');
+    if (!detailsTable.uom) {
+        await queryInterface.addColumn('billing_details', 'uom', {
+            type: DataTypes.STRING(20),
             allowNull: true,
         });
     }

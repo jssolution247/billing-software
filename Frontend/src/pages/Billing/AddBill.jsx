@@ -895,6 +895,7 @@ const totalAmount = filledItems.reduce(
                       "Kg",
                       "Box",
                       "Litre",
+                      "art"
                     ].filter(Boolean)),
                   ];
 

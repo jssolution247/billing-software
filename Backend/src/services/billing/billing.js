@@ -131,9 +131,21 @@ async function getBillById(id) {
 
 
 
+// Optional customer id: empty -> null, otherwise a positive whole number.
+function toOptionalId(value) {
+    if (value === undefined || value === null || value === '') return null;
+    const id = Number(value);
+    if (!Number.isInteger(id) || id <= 0) {
+        throw new Error('Invalid From / To customer selected');
+    }
+    return id;
+}
+
 async function createBill(body) {
     const {
         customer_id,
+        from_customer_id,
+        to_customer_id,
         items,
         bill_type,
         invoice_number,
@@ -204,6 +216,8 @@ async function createBill(body) {
         const bill = await Billing.create(
     {
         customer_id,
+        from_customer_id: toOptionalId(from_customer_id),
+        to_customer_id: toOptionalId(to_customer_id),
         bill_date: new Date(),
         sub_total,
         cgst_total,

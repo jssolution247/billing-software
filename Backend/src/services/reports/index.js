@@ -3,6 +3,9 @@ const { Op } = require("sequelize");
 
 const {
   Billing,
+  BillingPayment,
+  BillingDetails,
+  ItemMaster,
   Customer,
   CompanyMaster,
   Expense,
@@ -74,7 +77,7 @@ async function getBillingReport(filters = {}) {
     payment_status,
   } = filters;
 
-  const where = {};
+  const where = activeWhere();
 
   // Date filter
   if (fromDate || toDate) {
@@ -90,33 +93,41 @@ async function getBillingReport(filters = {}) {
   }
 
   // From / To (Customer Name) filter
-  const customerIds = [];
+  // New bills store from_customer_id / to_customer_id.
+  // Older bills only have customer_id, so they match on that instead.
+  const parseCustomerId = (value, label) => {
+    const id = Number(value);
+    if (!Number.isInteger(id) || id <= 0) {
+      throw new Error(`Invalid ${label} selected`);
+    }
+    return id;
+  };
+
+  const customerConditions = [];
 
   const effectiveFromId = from_customer_id || customer_id;
   if (effectiveFromId) {
-    const id = Number(effectiveFromId);
-
-    if (!Number.isInteger(id) || id <= 0) {
-      throw new Error("Invalid customer selected");
-    }
-
-    customerIds.push(id);
+    const id = parseCustomerId(effectiveFromId, "customer");
+    customerConditions.push({
+      [Op.or]: [
+        { from_customer_id: id },
+        { from_customer_id: null, customer_id: id },
+      ],
+    });
   }
 
   if (to_customer_id) {
-    const id = Number(to_customer_id);
-
-    if (!Number.isInteger(id) || id <= 0) {
-      throw new Error("Invalid To customer selected");
-    }
-
-    customerIds.push(id);
+    const id = parseCustomerId(to_customer_id, "To customer");
+    customerConditions.push({
+      [Op.or]: [
+        { to_customer_id: id },
+        { to_customer_id: null, customer_id: id },
+      ],
+    });
   }
 
-  if (customerIds.length === 1) {
-    where.customer_id = customerIds[0];
-  } else if (customerIds.length > 1) {
-    where.customer_id = { [Op.in]: customerIds };
+  if (customerConditions.length) {
+    where[Op.and] = customerConditions;
   }
 
   // To (Company Name) filter on Customer
@@ -153,10 +164,32 @@ async function getBillingReport(filters = {}) {
     }
   }
 
+  const customerAttributes = ["customer_id", "customer_name", "company_name", "customer_code"];
+
   return Billing.findAll({
     where,
-    include: [customerInclude],
-    order: [["bill_date", "DESC"]]
+    include: [
+      customerInclude,
+      { model: Customer, as: "fromCustomer", attributes: customerAttributes, required: false },
+      { model: Customer, as: "toCustomer", attributes: customerAttributes, required: false },
+      {
+        model: BillingDetails,
+        as: "details",
+        where: activeWhere(),
+        required: false,
+        attributes: [
+          "bill_detail_id", "item_id", "quantity", "unit_price",
+          "weight_kg", "uom", "net_amount", "total_amount",
+        ],
+        include: [
+          { model: ItemMaster, as: "item", attributes: ["item_id", "item_name", "item_code", "uom"], required: false },
+        ],
+      },
+    ],
+    order: [
+      ["bill_date", "DESC"],
+      [{ model: BillingDetails, as: "details" }, "bill_detail_id", "ASC"],
+    ],
   });
 }
 
@@ -261,8 +294,93 @@ async function getSalaryReport(filters = {}) {
   });
 }
 
+
+// ==============================
+// PAYMENT BILL DETAILS REPORT
+// ==============================
+async function getPaymentDetailsReport(filters = {}) {
+  const { fromDate, toDate, customer_id, payment_status } = filters;
+
+  const where = activeWhere();
+
+  // Date filter (bill date)
+  if (fromDate || toDate) {
+    where.bill_date = {};
+    if (fromDate) where.bill_date[Op.gte] = new Date(`${fromDate}T00:00:00`);
+    if (toDate) where.bill_date[Op.lte] = new Date(`${toDate}T23:59:59`);
+  }
+
+  // Single customer filter
+  if (customer_id) {
+    const id = Number(customer_id);
+    if (!Number.isInteger(id) || id <= 0) {
+      throw new Error("Invalid customer selected");
+    }
+    where.customer_id = id;
+  }
+
+  // Payment status filter: paid / partial / pending
+  if (payment_status) {
+    const status = String(payment_status).trim().toLowerCase();
+    if (status === "paid") {
+      where.payment_status = "Paid";
+    } else if (status === "partial") {
+      where.payment_status = "Partial";
+    } else if (status === "pending") {
+      where.payment_status = { [Op.or]: [{ [Op.eq]: "Pending" }, { [Op.is]: null }] };
+    } else if (status !== "all") {
+      throw new Error("Invalid payment status selected");
+    }
+  }
+
+  const bills = await Billing.findAll({
+    where,
+    include: [
+      { model: Customer, as: "customer", attributes: ["customer_id", "customer_name", "company_name"] },
+      {
+        model: BillingPayment,
+        as: "payments",
+        attributes: ["payment_id", "amount_paid", "payment_method", "payment_date", "note"],
+        where: activeWhere(),
+        required: false,
+      },
+    ],
+    order: [
+      ["bill_date", "ASC"],
+      ["bill_id", "ASC"],
+    ],
+  });
+
+  return bills.map((bill) => {
+    const plain = bill.get({ plain: true });
+    const payments = plain.payments || [];
+    const grandTotal = Number(plain.grand_total || 0);
+    const paidAmount = payments.reduce((sum, p) => sum + Number(p.amount_paid || 0), 0);
+
+    return {
+      bill_id: plain.bill_id,
+      bill_date: plain.bill_date,
+      bill_number: plain.bill_number,
+      customer_id: plain.customer_id,
+      customer_name: plain.customer?.customer_name || "-",
+      grand_total: grandTotal,
+      paid_amount: Number(paidAmount.toFixed(2)),
+      pending_amount: Number(Math.max(0, grandTotal - paidAmount).toFixed(2)),
+      payment_status: plain.payment_status || "Pending",
+      payments: payments.map((p) => ({
+        payment_id: p.payment_id,
+        amount_paid: Number(p.amount_paid || 0),
+        payment_method: p.payment_method,
+        payment_date: p.payment_date,
+        note: String(p.note || "").trim(),
+      })),
+    };
+  });
+}
+
 module.exports = {
   getReportCompanies,
+  getPaymentDetailsReport,
   getBillingReport,
   getExpensesReport,
   getSalaryReport

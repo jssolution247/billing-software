@@ -495,3 +495,22 @@
     print-color-adjust: exact !important;
   }
 }
+
+/* Billing report print - company logo (top-left of the header) */
+.formal-receipt-header {
+  position: relative;
+}
+
+.formal-receipt-logo {
+  position: absolute;
+  top: 18px;
+  left: 0;
+  height: 70px;
+  width: auto;
+  object-fit: contain;
+}
+
+.formal-receipt-title-block.with-logo {
+  padding: 0 110px;
+  min-height: 70px;
+}

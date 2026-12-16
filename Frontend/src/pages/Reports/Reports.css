@@ -393,7 +393,13 @@
   background: transparent;
   color: #64748b;
 }
-
+.report-note-row td {
+  background: #fff8e1;
+  font-weight: 600;
+  text-align: left;
+  white-space: normal;
+  word-break: break-word;
+}
 /* ==============================
    RESPONSIVE DESIGN
 ============================== */

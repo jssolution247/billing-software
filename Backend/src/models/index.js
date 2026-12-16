@@ -37,6 +37,17 @@ Customer.hasMany(Billing, {
     as: 'bills'
 });
 
+Billing.belongsTo(Customer, {
+    foreignKey: 'from_customer_id',
+    as: 'fromCustomer',
+    constraints: false
+});
+Billing.belongsTo(Customer, {
+    foreignKey: 'to_customer_id',
+    as: 'toCustomer',
+    constraints: false
+});
+
 Billing.hasMany(BillingDetails, {
     foreignKey: 'bill_id',
     as: 'details'

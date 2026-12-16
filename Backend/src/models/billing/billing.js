@@ -12,6 +12,14 @@ const Billing = sequelize.define('billing', {
         type: DataTypes.INTEGER,
         allowNull: true
     },
+    from_customer_id: {
+        type: DataTypes.INTEGER,
+        allowNull: true
+    },
+    to_customer_id: {
+        type: DataTypes.INTEGER,
+        allowNull: true
+    },
     bill_date: {
         type: DataTypes.DATE,
         allowNull: true

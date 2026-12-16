@@ -13,10 +13,10 @@ const sequelize = new Sequelize(
     dialect: "mysql",
     dialectModule: mysql2,
 
-    dialectOptions: {
-      ssl: {
-        rejectUnauthorized: true,
-      },
+    dialectOptions:
+      process.env.DB_SSL === "false"
+        ? {}
+        : { ssl: { rejectUnauthorized: true }
     },
 
     logging: false,

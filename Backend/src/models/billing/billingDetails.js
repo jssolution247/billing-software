@@ -45,6 +45,10 @@ const BillingDetails = sequelize.define('billing_details', {
   allowNull: false,
   defaultValue: 0,
 },
+    uom: {
+        type: DataTypes.STRING(20),
+        allowNull: true
+    },
     ...statusField()
 }, {
     tableName: 'billing_details'
