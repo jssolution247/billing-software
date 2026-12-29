@@ -111,7 +111,7 @@ async function getBillingReport(filters = {}) {
     customerConditions.push({
       [Op.or]: [
         { from_customer_id: id },
-        { from_customer_id: null, customer_id: id },
+        { from_customer_id: null, to_customer_id: null, customer_id: id },
       ],
     });
   }
@@ -121,7 +121,7 @@ async function getBillingReport(filters = {}) {
     customerConditions.push({
       [Op.or]: [
         { to_customer_id: id },
-        { to_customer_id: null, customer_id: id },
+        { from_customer_id: null, to_customer_id: null, customer_id: id },
       ],
     });
   }

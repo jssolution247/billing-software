@@ -6,7 +6,14 @@ const {
 } = require('../../utils/status');
 
 const sequelize = require('../../config/database');
-const { processBillItems, mapBillItems, createBillDetails } = require('./billingDetails');
+const { parseBillDate } = require('../../utils/date');
+const {
+    processBillItems,
+    priceEditedLine,
+    badRequest,
+    mapBillItems,
+    createBillDetails,
+} = require('./billingDetails');
 
 const BILL_FILTER_FIELDS = ['bill_id', 'customer_id', 'bill_type', 'payment_status'];
 const LIKE_FIELDS = ['bill_type', 'payment_status', 'customer_name'];
@@ -57,6 +64,8 @@ async function getBillById(id) {
                 required: false,
                 attributes: ['customer_name']
             },
+            { model: Customer, as: 'fromCustomer', required: false, attributes: ['customer_name'] },
+            { model: Customer, as: 'toCustomer', required: false, attributes: ['customer_name'] },
             {
                 model: BillingDetails,
                 as: 'details',
@@ -66,7 +75,7 @@ async function getBillById(id) {
                     model: ItemMaster,
                     as: 'item',
                     required: false,
-                    attributes: ['item_name', 'uom']
+                    attributes: ['item_name', 'item_code', 'uom']
                 }]
             },
             {
@@ -75,7 +84,8 @@ async function getBillById(id) {
                 required: false,
                 where: activeWhere()
             }
-        ]
+        ],
+        order: [[{ model: BillingDetails, as: 'details' }, 'bill_detail_id', 'ASC']]
     });
 
     if (!bill) return null;
@@ -104,6 +114,16 @@ async function getBillById(id) {
     return {
     bill: {
         bill_id: plain.bill_id,
+        status: Number(plain.status),
+        deleted_by: plain.deleted_by || null,
+        deleted_by_name: deletedByName,
+        deleted_by_role: deletedByRole,
+        deleted_at: plain.deleted_at || null,
+        customer_id: plain.customer_id,
+        from_customer_id: plain.from_customer_id,
+        to_customer_id: plain.to_customer_id,
+        fromName: plain.fromCustomer?.customer_name || null,
+        toName: plain.toCustomer?.customer_name || null,
         bill_number: plain.bill_number,
         invoice_number: plain.invoice_number,
         bill_date: plain.bill_date || plain.createdAt || plain.created_at || null,
@@ -136,7 +156,7 @@ function toOptionalId(value) {
     if (value === undefined || value === null || value === '') return null;
     const id = Number(value);
     if (!Number.isInteger(id) || id <= 0) {
-        throw new Error('Invalid From / To customer selected');
+        throw badRequest('Invalid From / To customer selected');
     }
     return id;
 }
@@ -149,6 +169,7 @@ async function createBill(body) {
         items,
         bill_type,
         invoice_number,
+        bill_date,
         local_loading_charges = 0,
         discount = 0,
         discount_percent,
@@ -158,6 +179,9 @@ async function createBill(body) {
     if (!trimmedInvoiceNumber) {
         throw new Error('Invoice number is required');
     }
+
+    // Use the date picked on the Add Bill screen (today only if none was sent)
+    const billDate = bill_date ? parseBillDate(bill_date) : new Date();
 
     const selectedBillType = bill_type || 'with_gst';
 
@@ -218,7 +242,7 @@ async function createBill(body) {
         customer_id,
         from_customer_id: toOptionalId(from_customer_id),
         to_customer_id: toOptionalId(to_customer_id),
-        bill_date: new Date(),
+        bill_date: billDate,
         sub_total,
         cgst_total,
         sgst_total,
@@ -272,187 +296,168 @@ async function getNextBillNumber() {
 }
 
 
-async function updateabill(billData) {
-    const { bill_id, items } = billData;
+function toAmount(value, label) {
+    const amount = Number(value);
+    if (value === '' || value === null || !Number.isFinite(amount) || amount < 0) {
+        throw badRequest(`${label} must be a valid non-negative amount`);
+    }
+    return Number(amount.toFixed(2));
+}
 
-    if (!bill_id || !Array.isArray(items) || items.length === 0) {
-        throw new Error("Invalid bill update data");
+// Load the products used by the edited lines. Products that are already on the
+// bill stay usable even if they were deactivated later; new ones must be active.
+async function loadLineProducts(lines, details, transaction) {
+    const usedIds = new Set(details.map((detail) => Number(detail.item_id)));
+    const ids = [...new Set([...usedIds, ...lines.map((line) => Number(line.item_id)).filter(Boolean)])];
+    const products = await ItemMaster.findAll({ where: { item_id: ids }, transaction });
+    const byId = new Map(products.map((product) => [Number(product.item_id), product]));
+
+    for (const line of lines) {
+        if (line.item_id === undefined && line.bill_detail_id) continue;
+        const id = Number(line.item_id);
+        const product = byId.get(id);
+        if (!usedIds.has(id) && (!product || Number(product.status) !== STATUS.ACTIVE)) {
+            throw badRequest('Please select a valid product for every line');
+        }
+    }
+    return byId;
+}
+
+function findLineDetail(line, details) {
+    if (!line.bill_detail_id) return null;
+    const detail = details.find((row) => Number(row.bill_detail_id) === Number(line.bill_detail_id));
+    if (!detail) throw badRequest(`Invalid bill detail ID: ${line.bill_detail_id}`);
+    return detail;
+}
+
+// Live price for one line on the Edit Bill screen. Nothing is saved.
+async function previewBillLine(body = {}) {
+    const line = body.line || {};
+    const details = line.bill_detail_id
+        ? await BillingDetails.findAll({
+            where: activeWhere({ bill_id: Number(body.bill_id), bill_detail_id: Number(line.bill_detail_id) }),
+        })
+        : [];
+    const detail = findLineDetail(line, details);
+    const products = await loadLineProducts([line], details);
+    return priceEditedLine({
+        line,
+        detail,
+        product: products.get(Number(line.item_id ?? detail?.item_id)),
+    });
+}
+
+/**
+ * Update a bill. Only the fields that are sent are changed:
+ * bill_date, invoice_number, customer_id (billed customer), from_customer_id,
+ * to_customer_id, discount, local_loading_charges, items (edited / added lines)
+ * and removed_detail_ids. Totals and payment status are always recalculated here.
+ */
+async function updateabill(billData = {}) {
+    const { bill_id, items = [], removed_detail_ids = [] } = billData;
+
+    if (!Number(bill_id) || !Array.isArray(items) || !Array.isArray(removed_detail_ids)) {
+        throw badRequest('Invalid bill update data');
     }
 
-    const transaction = await sequelize.transaction();
+    return sequelize.transaction(async (transaction) => {
+        const lock = transaction.LOCK.UPDATE;
+        const bill = await Billing.findOne({ where: activeWhere({ bill_id }), transaction, lock });
+        if (!bill) throw badRequest('Bill not found or already deleted');
 
-    try {
-        // 1. Check and lock the main bill
-        const bills = await sequelize.query(
-            `SELECT * FROM billing
-             WHERE bill_id = :bill_id AND status = 1
-             FOR UPDATE`,
-            {
-                replacements: { bill_id },
-                type: sequelize.QueryTypes.SELECT,
-                transaction
+        const details = await BillingDetails.findAll({ where: activeWhere({ bill_id }), transaction, lock });
+
+        // 1. Bill header
+        const changes = {};
+        if (billData.bill_date !== undefined) {
+            changes.bill_date = parseBillDate(billData.bill_date);
+        }
+        if (billData.invoice_number !== undefined) {
+            changes.invoice_number = String(billData.invoice_number || '').trim();
+            if (!changes.invoice_number) throw badRequest('Invoice number is required');
+        }
+        for (const field of ['customer_id', 'from_customer_id', 'to_customer_id']) {
+            if (billData[field] === undefined) continue;
+            changes[field] = toOptionalId(billData[field]);
+            if (field === 'customer_id' && !changes[field]) throw badRequest('Billed customer is required');
+            if (changes[field] && changes[field] !== Number(bill[field])
+                && !(await Customer.findOne({ where: activeWhere({ customer_id: changes[field] }), transaction }))) {
+                throw badRequest('Selected customer was not found');
             }
-        );
-
-        if (bills.length === 0) {
-            throw new Error("Bill not found");
         }
 
-        // 2. Fetch existing product details
-        const details = await sequelize.query(
-            `SELECT * FROM billing_details
-             WHERE bill_id = :bill_id AND status = 1
-             FOR UPDATE`,
-            {
-                replacements: { bill_id },
-                type: sequelize.QueryTypes.SELECT,
-                transaction
-            }
-        );
-
-        let subTotal = 0;
-        let cgstTotal = 0;
-        let sgstTotal = 0;
-
-        // 3. Update requested quantities
-        for (const item of items) {
-            const detail = details.find(
-                d => Number(d.bill_detail_id) === Number(item.bill_detail_id)
-            );
-
-            if (!detail) {
-                throw new Error(
-                    `Invalid bill detail ID: ${item.bill_detail_id}`
-                );
-            }
-
-            const quantity = Number(item.quantity);
-
-            if (!Number.isFinite(quantity) || quantity < 1) {
-                throw new Error("Quantity must be at least 1");
-            }
-
-            const price = Number(detail.unit_price);
-            const oldNet = Number(detail.net_amount || 0);
-
-            // Preserve existing CGST and SGST rates
-            const cgstRate = oldNet > 0
-                ? Number(detail.cgst_amount || 0) / oldNet
-                : 0;
-
-            const sgstRate = oldNet > 0
-                ? Number(detail.sgst_amount || 0) / oldNet
-                : 0;
-
-            const netAmount = Number((quantity * price).toFixed(2));
-
-            const cgstAmount = Number(
-                (netAmount * cgstRate).toFixed(2)
-            );
-
-            const sgstAmount = Number(
-                (netAmount * sgstRate).toFixed(2)
-            );
-
-            const totalAmount = Number(
-                (netAmount + cgstAmount + sgstAmount).toFixed(2)
-            );
-
-            // Update individual product
-            await sequelize.query(
-                `UPDATE billing_details
-                 SET quantity = :quantity,
-                     net_amount = :netAmount,
-                     cgst_amount = :cgstAmount,
-                     sgst_amount = :sgstAmount,
-                     total_amount = :totalAmount
-                 WHERE bill_detail_id = :detailId
-                   AND bill_id = :bill_id`,
-                {
-                    replacements: {
-                        quantity,
-                        netAmount,
-                        cgstAmount,
-                        sgstAmount,
-                        totalAmount,
-                        detailId: detail.bill_detail_id,
-                        bill_id
-                    },
-                    transaction
-                }
-            );
+        // 2. Removed lines
+        const removedIds = removed_detail_ids.map(Number);
+        for (const id of removedIds) {
+            const detail = findLineDetail({ bill_detail_id: id }, details);
+            await detail.update({ status: STATUS.DELETED }, { transaction });
         }
 
-        // 4. Fetch updated product details
-        const updatedDetails = await sequelize.query(
-            `SELECT * FROM billing_details
-             WHERE bill_id = :bill_id AND status = 1`,
-            {
-                replacements: { bill_id },
-                type: sequelize.QueryTypes.SELECT,
-                transaction
+        // 3. Edited and added lines
+        const lines = items.filter((line) => !removedIds.includes(Number(line.bill_detail_id)));
+        const products = await loadLineProducts(lines, details, transaction);
+        for (const line of lines) {
+            const detail = findLineDetail(line, details);
+            const priced = priceEditedLine({
+                line,
+                detail,
+                product: products.get(Number(line.item_id ?? detail?.item_id)),
+            });
+            const values = {
+                item_id: priced.item_id,
+                quantity: priced.quantity,
+                weight_kg: priced.weight_kg,
+                unit_price: priced.unit_price,
+                net_amount: priced.net_amount,
+                cgst_amount: priced.cgst_amount,
+                sgst_amount: priced.sgst_amount,
+                total_amount: priced.total_amount,
+            };
+            if (line.uom !== undefined) {
+                values.uom = String(line.uom || '').trim().slice(0, 20) || null;
             }
-        );
-
-        // 5. Recalculate bill totals
-        subTotal = updatedDetails.reduce(
-            (sum, item) => sum + Number(item.net_amount || 0), 0
-        );
-
-        cgstTotal = updatedDetails.reduce(
-            (sum, item) => sum + Number(item.cgst_amount || 0), 0
-        );
-
-        sgstTotal = updatedDetails.reduce(
-            (sum, item) => sum + Number(item.sgst_amount || 0), 0
-        );
-
-        subTotal = Number(subTotal.toFixed(2));
-        cgstTotal = Number(cgstTotal.toFixed(2));
-        sgstTotal = Number(sgstTotal.toFixed(2));
-
-        // Preserve existing extra charges
-        const extraCharges = Number(bills[0].extra_charges || 0);
-
-        const grandTotal = Number(
-            (subTotal + cgstTotal + sgstTotal + extraCharges).toFixed(2)
-        );
-
-        // 6. Update main billing table
-        await sequelize.query(
-            `UPDATE billing
-             SET sub_total = :subTotal,
-                 cgst_total = :cgstTotal,
-                 sgst_total = :sgstTotal,
-                 grand_total = :grandTotal
-             WHERE bill_id = :bill_id`,
-            {
-                replacements: {
-                    subTotal,
-                    cgstTotal,
-                    sgstTotal,
-                    grandTotal,
-                    bill_id
-                },
-                transaction
+            if (detail) {
+                await detail.update(values, { transaction });
+            } else {
+                await BillingDetails.create({ ...values, bill_id, status: STATUS.ACTIVE }, { transaction });
             }
+        }
+
+        // 4. Bill totals
+        const saved = await BillingDetails.findAll({ where: activeWhere({ bill_id }), transaction });
+        if (saved.length === 0) throw badRequest('A bill must have at least one product');
+
+        const sum = (field) => Number(
+            saved.reduce((total, row) => total + Number(row[field] || 0), 0).toFixed(2)
+        );
+        changes.sub_total = sum('net_amount');
+        changes.cgst_total = sum('cgst_amount');
+        changes.sgst_total = sum('sgst_amount');
+        changes.discount = toAmount(billData.discount ?? bill.discount ?? 0, 'Discount');
+        changes.local_loading_charges = toAmount(
+            billData.local_loading_charges ?? bill.local_loading_charges ?? 0,
+            'Local / loading charges'
         );
 
-        await transaction.commit();
+        const beforeDiscount = changes.sub_total + changes.cgst_total + changes.sgst_total
+            + changes.local_loading_charges;
+        if (changes.discount > Number(beforeDiscount.toFixed(2))) {
+            throw badRequest('Discount cannot exceed the total bill amount');
+        }
+        changes.grand_total = Number((beforeDiscount - changes.discount).toFixed(2));
 
-        return {
-            bill_id,
-            sub_total: subTotal,
-            cgst_total: cgstTotal,
-            sgst_total: sgstTotal,
-            extra_charges: extraCharges,
-            grand_total: grandTotal
-        };
+        // 5. Payment status for the new total
+        const paid = Number(await BillingPayment.sum('amount_paid', {
+            where: activeWhere({ bill_id }),
+            transaction,
+        })) || 0;
+        if (paid >= changes.grand_total) changes.payment_status = 'Paid';
+        else changes.payment_status = paid > 0 ? 'Partial' : 'Pending';
 
-    } catch (error) {
-        await transaction.rollback();
-        throw error;
-    }
+        await bill.update(changes, { transaction });
+
+        return { bill_id: Number(bill_id), ...changes, amount_paid: paid };
+    });
 }
 
 async function deleteBill(billId, user) {
@@ -507,5 +512,6 @@ module.exports = {
     createBill,
     getNextBillNumber,
     updateabill,
+    previewBillLine,
     deleteBill
 };

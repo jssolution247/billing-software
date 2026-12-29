@@ -294,8 +294,18 @@ function Reports() {
       );
     }
 
+    // Older bills have no From / To saved. When one is found through the
+    // "To" filter, its customer belongs in the To column.
+    const bills = Array.isArray(result.data) ? result.data : [];
     setReportData(
-      Array.isArray(result.data) ? result.data : []
+      bills.map((bill) => ({
+        ...bill,
+        matchedAsTo:
+          Boolean(selectedToCustomer) &&
+          !selectedFromCustomer &&
+          !bill.from_customer_id &&
+          !bill.to_customer_id,
+      }))
     );
   };
 

@@ -47,6 +47,11 @@ const updatebillController = asyncHandler(async (req, res) => {
     });
 });
 
+const previewLineController = asyncHandler(async (req, res) => {
+    const line = await billingService.previewBillLine(req.body);
+    res.json({ success: true, line });
+});
+
 const deleteBillController = asyncHandler(async (req, res) => {
     const result = await billingService.deleteBill(
         req.params.id,
@@ -61,4 +66,4 @@ const deleteBillController = asyncHandler(async (req, res) => {
 });
 
 
-module.exports = { list, getById, create , getNextNumber, updatebillController,deleteBillController };
+module.exports = { list, getById, create , getNextNumber, updatebillController, previewLineController, deleteBillController };

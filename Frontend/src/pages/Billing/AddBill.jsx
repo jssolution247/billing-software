@@ -3,6 +3,8 @@ import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useFeedback } from "../../components/Feedback";
 import { api } from "../../api/client";
+import { isWeightBasedProduct } from "../../utils/billPricing";
+import { toInputDate } from "../../utils/billingReport";
 import "./AddBill.css";
 
 const emptyItem = {
@@ -29,58 +31,6 @@ const CUSTOM_PRODUCT_CODES = [
   "VVT0036", "VVT0037", "VVT0038", "VVT0039",
   "VVT0040", "VVT0041", "VVT0042", "VVT0043",
 ];
-
-
-const isWeightBasedProduct = (productCode, qty) => {
-  const quantity = Number(qty) || 0;
-
-  // These products always calculate using quantity only.
-  if (
-    [
-      "VVT0001",
-      "VVT0005",
-      "VVT0016",
-      "VVT0017",
-      "VVT0018",
-      "VVT0019",
-      "VVT0020",
-      "VVT0021",
-      "VVT0022",
-      "VVT0023",
-      "VVT0032",
-      "VVT0034",
-    ].includes(productCode)
-  ) {
-    return false;
-  }
-
-  if (["VVT0002", "VVT0006"].includes(productCode)) {
-    return quantity >= 3;
-  }
-
-  if (
-    ["VVT0003", "VVT0004", "VVT0007", "VVT0008"].includes(productCode)
-  ) {
-    return quantity >= 2;
-  }
-
-  if (["VVT0036", "VVT0039"].includes(productCode)) {
-    return quantity >= 3;
-  }
-
-  if (
-    ["VVT0037", "VVT0038", "VVT0040", "VVT0041"].includes(productCode)
-  ) {
-    return quantity >= 2;
-  }
-
-  return [
-    "VVT0033",
-    "VVT0035",
-    "VVT0042",
-    "VVT0043",
-  ].includes(productCode);
-};
 
 
 const calculateProductPrice = (productCode, qty, weightKg) => {
@@ -226,7 +176,7 @@ function AddBill() {
     fromCustomer: "VETRIVELVAN TRANSPORT",
     billNumber: "",
     invoiceNumber: "",
-    billDate: new Date().toLocaleDateString("en-GB"),
+    billDate: toInputDate(new Date()),
   });
 
   const [items, setItems] = useState([{ ...emptyItem }]);
@@ -537,6 +487,20 @@ const totalAmount = filledItems.reduce(
       return;
     }
 
+    // Typed but not picked from the list -> it would be lost on the bill.
+    if (
+      (fromCustomerSearch.trim() && !fromCustomerId) ||
+      (toCustomerSearch.trim() && !toCustomerId)
+    ) {
+      toast.warning("Please pick the From / To Customer from the list.");
+      return;
+    }
+
+    if (!form.billDate) {
+      toast.warning("Please select a Bill Date.");
+      return;
+    }
+
     if (filledItems.length === 0) {
       toast.warning("Please select at least one valid product.");
       return;
@@ -638,6 +602,9 @@ const totalAmount = filledItems.reduce(
         method: "POST",
         body: JSON.stringify({
           customer_id: billCustomerId,
+          from_customer_id: fromCustomerId || null,
+          to_customer_id: toCustomerId || null,
+          bill_date: form.billDate,
           bill_type: "without_gst",
           invoice_number: trimmedInvoiceNumber,
           local_loading_charges: localLoadingChargesAmount,
@@ -646,6 +613,7 @@ const totalAmount = filledItems.reduce(
             item_id: item.item_id,
             quantity: Number(item.qty),
             unit_price: Number(item.price),
+            uom: item.uom,
             weight_kg: Number(item.kg || 0),
             gst: 0,
           })),

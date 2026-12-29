@@ -388,6 +388,98 @@
   font-weight: 600;
 }
 
+/* ===== Edit mode ===== */
+.is-editing .bill-field input:not([readonly]),
+.is-editing .amount-field input:not([readonly]),
+.is-editing .items-table input:not([readonly]) {
+  background: #ffffff;
+  border-color: #94a3b8;
+}
+
+.is-editing .items-table {
+  min-width: 940px;
+}
+
+.items-table select {
+  width: 100%;
+  min-width: 70px;
+  height: 34px;
+  padding: 6px;
+  border: 1px solid #94a3b8;
+  border-radius: 4px;
+  background: #ffffff;
+  font-size: 13px;
+}
+
+.is-editing .product-cell {
+  min-width: 230px;
+}
+
+/* react-select draws its own box around the search input */
+.is-editing .bill-field [role="combobox"],
+.is-editing .items-table [role="combobox"] {
+  padding: 0;
+  border: none;
+}
+
+.price-cell {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.price-cell span {
+  color: #334155;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.bill-field .bill-side-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 0;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.bill-edit-note {
+  margin: 0 0 20px;
+  padding: 10px 14px;
+  border: 1px solid #fcd34d;
+  border-radius: 6px;
+  background: #fffbeb;
+  color: #78350f;
+  font-size: 13px;
+}
+
+.items-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.add-line-button,
+.remove-line-button {
+  padding: 7px 14px;
+  border: none;
+  border-radius: 4px;
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.remove-line-button {
+  background: #dc2626;
+}
+
+.line-error {
+  margin-top: 4px;
+  color: #b91c1c;
+  font-size: 12px;
+}
+
 @media print {
   @page {
     size: A4 portrait;

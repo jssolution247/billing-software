@@ -1,4 +1,5 @@
 // Shared helpers for the Billing Report (Reports screen + print page).
+import { isWeightBasedProduct } from "./billPricing";
 
 // DD/MM/YYYY in the user's local time (bill_date is stored in UTC).
 export function formatDateDMY(value) {
@@ -10,13 +11,30 @@ export function formatDateDMY(value) {
   return `${dd}/${mm}/${date.getFullYear()}`;
 }
 
-// New bills save From / To separately. Older bills only have one customer.
+// YYYY-MM-DD in the user's local time, for <input type="date">.
+export function toInputDate(value) {
+  const date = new Date(value);
+  if (!value || Number.isNaN(date.getTime())) return "";
+  const [dd, mm, yyyy] = formatDateDMY(date).split("/");
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+// New bills save From / To separately. Older bills only saved the billed
+// customer, without saying whether it was the From or the To side.
+// `matchedAsTo` is set by the Reports screen when such a bill was found
+// through the "To" filter, so the customer is shown in the To column.
+const hasFromOrTo = (bill) => Boolean(bill?.from_customer_id || bill?.to_customer_id);
+
 export function getBillFrom(bill) {
-  return bill?.fromCustomer?.customer_name || bill?.customer?.customer_name || "-";
+  if (hasFromOrTo(bill)) return bill.fromCustomer?.customer_name || "-";
+  if (bill?.matchedAsTo) return "-";
+  return bill?.customer?.customer_name || "-";
 }
 
 export function getBillTo(bill) {
-  return bill?.toCustomer?.customer_name || bill?.customer?.company_name || "-";
+  if (hasFromOrTo(bill)) return bill.toCustomer?.customer_name || "-";
+  if (bill?.matchedAsTo) return bill?.customer?.customer_name || "-";
+  return bill?.customer?.company_name || "-";
 }
 
 // 25 -> "25", 1.5 -> "1.5", 1.25 -> "1.25"
@@ -24,20 +42,27 @@ function trimNumber(value) {
   return String(Number(Number(value || 0).toFixed(2)));
 }
 
-// Tariff: per kg -> amount / (articles x weight), otherwise the unit price.
-function getTariff(detail) {
-  const uom = String(detail.uom || detail.item?.uom || "").trim();
+// Tariff as printed: "1.25/kg" when the line is charged by weight,
+// otherwise the price per article, e.g. "50/nos".
+export function getTariff(detail) {
+  const uom = String(detail.uom || detail.item?.uom || "").trim().toLowerCase();
+  const code = detail.item_code || detail.item?.item_code || "";
   const qty = Number(detail.quantity || 0);
   const weight = Number(detail.weight_kg || 0);
   const net = Number(detail.net_amount || 0);
-  const isPerKg = uom.toLowerCase() === "kg";
+  const isPerKg = isWeightBasedProduct(code, qty) || uom === "kg";
 
-  const rate = isPerKg && qty > 0 && weight > 0 ? net / (qty * weight) : Number(detail.unit_price || 0);
-  return uom ? `${trimNumber(rate)}/${uom.toLowerCase()}` : trimNumber(rate);
+  if (isPerKg && qty > 0 && weight > 0) {
+    return `${(net / (qty * weight)).toFixed(2)}/kg`;
+  }
+
+  const rate = trimNumber(detail.unit_price);
+  return uom ? `${rate}/${uom}` : rate;
 }
 
-// One print row per bill item, oldest first, with the date cell merged
-// across rows that share the same date (like the client's Excel format).
+// One print row per bill item, oldest first.
+// The date is printed on every row: a merged (rowSpan) date cell cannot be
+// split between pages, so the browser left page 1 almost empty.
 export function buildBillingPrintRows(bills = []) {
   const sorted = [...bills].sort((a, b) => {
     const diff = new Date(a.bill_date || a.created_at) - new Date(b.bill_date || b.created_at);
@@ -64,15 +89,6 @@ export function buildBillingPrintRows(bills = []) {
       });
     });
   });
-
-  // rowSpan for the Date column
-  for (let i = 0; i < rows.length; ) {
-    let j = i + 1;
-    while (j < rows.length && rows[j].date === rows[i].date) j += 1;
-    rows[i].dateRowSpan = j - i;
-    for (let k = i + 1; k < j; k += 1) rows[k].dateRowSpan = 0;
-    i = j;
-  }
 
   return rows;
 }

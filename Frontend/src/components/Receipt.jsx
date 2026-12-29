@@ -6,7 +6,9 @@ import "./Receipt.css";
 import vetrivelavanLogo from "../assets/Vete.png";
 import {
   buildBillingPrintRows,
+  formatDateDMY,
   getBillingPrintTotals,
+  getTariff,
 } from "../utils/billingReport";
 import { buildPaymentDetailRows } from "../utils/paymentDetailRows";
 
@@ -154,7 +156,12 @@ function Receipt() {
           setBill({
             clientName: data.bill.clientName || data.bill.customer_name || data.bill.client_name || "N/A",
             billNumber: data.bill.bill_number || `VVT-${String(data.bill.bill_id || billId).padStart(5, "0")}`,
-            billDate: data.bill.bill_date ? data.bill.bill_date.split('T')[0] : "N/A",
+            billDate: data.bill.bill_date ? formatDateDMY(data.bill.bill_date) : "N/A",
+            // Older bills have no From / To, only the billed customer
+            fromName: data.bill.from_customer_id || data.bill.to_customer_id
+              ? data.bill.fromName || "-"
+              : data.bill.clientName || "-",
+            toName: data.bill.toName || "-",
           });
 
           setItems((data.items || []).map(item => {
@@ -170,7 +177,7 @@ function Receipt() {
               qty: item.quantity || 0,
               uom: item.uom || "Nos",
               weightKg: Number(item.weight_kg || 0),
-              price: item.unit_price || 0,
+              tariff: getTariff(item),
               gst: gstRate.toFixed(0),
               totalPrice: net,
               totalGst: totalGstAmt,
@@ -370,11 +377,7 @@ function Receipt() {
               {buildBillingPrintRows(reportState.reportData || []).map((row, index) => (
                 <tr key={row.key}>
                   <td className="formal-center">{index + 1}</td>
-                  {row.dateRowSpan > 0 && (
-                    <td className="formal-center" rowSpan={row.dateRowSpan} style={{ verticalAlign: "middle" }}>
-                      {row.date}
-                    </td>
-                  )}
+                  <td className="formal-center">{row.date}</td>
                   <td className="formal-center">{row.from}</td>
                   <td className="formal-center">{row.to}</td>
                   <td className="formal-center">{row.invoiceNo}</td>
@@ -700,6 +703,7 @@ function Receipt() {
                   <th>S.No</th>
                   <th>Date</th>
                   <th>From</th>
+                  <th>To</th>
                   <th>Invoice.No</th>
                   <th>Product</th>
                   <th>No.of.Art</th>
@@ -714,7 +718,7 @@ function Receipt() {
               <tbody>
                 {items.length === 0 ? (
                   <tr>
-                    <td colSpan={isTaxable ? 12 : 9} className="formal-empty-cell">
+                    <td colSpan={isTaxable ? 13 : 10} className="formal-empty-cell">
                       No items found for this bill
                     </td>
                   </tr>
@@ -723,12 +727,13 @@ function Receipt() {
                     <tr key={item.id}>
                       <td className="formal-center">{idx + 1}</td>
                       <td className="formal-center">{bill.billDate}</td>
-                      <td>{bill.clientName}</td>
+                      <td>{bill.fromName}</td>
+                      <td>{bill.toName}</td>
                       <td className="formal-center">{bill.billNumber}</td>
                       <td>{item.productName}</td>
                       <td className="formal-center">{item.qty}</td>
                       <td className="formal-center">{item.weightKg || "-"}</td>
-                      <td className="formal-right">{Number(item.price).toFixed(2)}</td>
+                      <td className="formal-center">{item.tariff}</td>
                       {isTaxable && <td className="formal-center">{item.gst}%</td>}
                       {isTaxable && <td className="formal-right">{Number(item.totalPrice).toFixed(2)}</td>}
                       {isTaxable && <td className="formal-right">{Number(item.totalGst).toFixed(2)}</td>}
@@ -739,25 +744,25 @@ function Receipt() {
               </tbody>
               <tfoot>
                 <tr className="formal-summary-row">
-                  <td colSpan={isTaxable ? 11 : 8} className="formal-summary-label">Sub. Total</td>
+                  <td colSpan={isTaxable ? 12 : 9} className="formal-summary-label">Sub. Total</td>
                   <td className="formal-right"><strong>{totals.totalAmount.toFixed(2)}</strong></td>
                 </tr>
                 {isTaxable && (
                   <tr className="formal-summary-row">
-                    <td colSpan={11} className="formal-summary-label">Total GST (CGST + SGST)</td>
+                    <td colSpan={12} className="formal-summary-label">Total GST (CGST + SGST)</td>
                     <td className="formal-right">{totals.totalGst.toFixed(2)}</td>
                   </tr>
                 )}
                 <tr className="formal-summary-row">
-                  <td colSpan={isTaxable ? 11 : 8} className="formal-summary-label">Discount</td>
+                  <td colSpan={isTaxable ? 12 : 9} className="formal-summary-label">Discount</td>
                   <td className="formal-right">{Number(totals.discount || 0).toFixed(2)}</td>
                 </tr>
                 <tr className="formal-summary-row">
-                  <td colSpan={isTaxable ? 11 : 8} className="formal-summary-label">Local/Loading Charges</td>
+                  <td colSpan={isTaxable ? 12 : 9} className="formal-summary-label">Local/Loading Charges</td>
                   <td className="formal-right">{Number(totals.localLoadingCharges || 0).toFixed(2)}</td>
                 </tr>
                 <tr className="formal-summary-row formal-grand-row">
-                  <td colSpan={isTaxable ? 11 : 8} className="formal-summary-label">Grand Total</td>
+                  <td colSpan={isTaxable ? 12 : 9} className="formal-summary-label">Grand Total</td>
                   <td className="formal-right"><strong>{totals.total.toFixed(2)}</strong></td>
                 </tr>
               </tfoot>

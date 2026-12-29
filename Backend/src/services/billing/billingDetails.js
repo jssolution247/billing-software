@@ -180,6 +180,133 @@ case 'VVT0020':
     return Number(total.toFixed(2));
 }
 
+function badRequest(message) {
+    const error = new Error(message);
+    error.status = 400;
+    return error;
+}
+
+const round2 = (value) => Number(Number(value || 0).toFixed(2));
+
+// True when this product, at this quantity, is charged per kg.
+// (The total changes with the weight only for the per-kg rules.)
+function isPerKgPriced(productCode, qty) {
+    try {
+        return calculateCustomPrice(productCode, qty, 1) !== calculateCustomPrice(productCode, qty, 2);
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Price one line of an existing bill that is being edited.
+ *
+ * - Nothing that affects the price changed -> keep the saved amount.
+ * - User typed a price   -> use it (rate per kg for per-kg lines, else per article).
+ * - Saved price was set by hand -> keep that rate for the new quantity / weight.
+ * - Otherwise            -> same automatic rules as Add Bill.
+ *
+ * `detail` is the saved row (null for a newly added line).
+ */
+function priceEditedLine({ line, detail, product }) {
+    const itemId = Number(line.item_id ?? detail?.item_id);
+    const quantity = Number(line.quantity ?? detail?.quantity);
+    const weightKg = Number(line.weight_kg ?? detail?.weight_kg ?? 0);
+
+    if (!Number.isInteger(quantity) || quantity <= 0) {
+        throw badRequest('Quantity must be a positive whole number');
+    }
+    if (!Number.isFinite(weightKg) || weightKg < 0) {
+        throw badRequest('Weight must be zero or greater');
+    }
+
+    const code = product?.item_code;
+    const isCustom = CUSTOM_PRODUCT_CODES.includes(code);
+    const perKg = isCustom && isPerKgPriced(code, quantity);
+    if (perKg && weightKg <= 0) {
+        throw badRequest(`Weight in kg is required for ${code} at this quantity`);
+    }
+
+    const amountFor = (price) => round2(quantity * (perKg ? weightKg : 1) * price);
+    const automatic = (qty, weight) => {
+        try {
+            return calculateCustomPrice(code, qty, weight);
+        } catch (error) {
+            throw badRequest(error.message);
+        }
+    };
+
+    const sameItem = Boolean(detail) && itemId === Number(detail.item_id);
+    const unchanged = sameItem
+        && quantity === Number(detail.quantity)
+        && weightKg === Number(detail.weight_kg || 0);
+
+    // A typed price only applies while the line is still charged the same way.
+    const typedPrice = line.price_edited === true
+        && (line.price_per_kg === undefined || Boolean(line.price_per_kg) === perKg);
+
+    let net;
+    if (typedPrice) {
+        const price = Number(line.price);
+        if (line.price === '' || line.price === null || !Number.isFinite(price) || price < 0) {
+            throw badRequest('Price must be zero or greater');
+        }
+        net = amountFor(price);
+    } else if (unchanged) {
+        net = round2(detail.net_amount);
+    } else if (isCustom) {
+        const oldQty = Number(detail?.quantity || 0);
+        const oldWeight = Number(detail?.weight_kg || 0);
+        let savedByHand = false;
+        if (sameItem && oldQty > 0 && isPerKgPriced(code, oldQty) === perKg && (!perKg || oldWeight > 0)) {
+            try {
+                savedByHand = Math.abs(
+                    calculateCustomPrice(code, oldQty, oldWeight) - Number(detail.net_amount || 0)
+                ) > 0.01;
+            } catch {
+                savedByHand = true;
+            }
+        }
+        net = savedByHand
+            ? amountFor(round2(Number(detail.net_amount) / (oldQty * (perKg ? oldWeight : 1))))
+            : automatic(quantity, weightKg);
+    } else {
+        const price = Number(sameItem ? detail.unit_price : line.price);
+        if (!Number.isFinite(price) || price < 0) {
+            throw badRequest('Price must be zero or greater');
+        }
+        net = amountFor(price);
+    }
+
+    // GST: use the edited rate, otherwise keep the rate already on the line.
+    const oldNet = Number(detail?.net_amount || 0);
+    let cgstRate = oldNet > 0 ? Number(detail.cgst_amount || 0) / oldNet : 0;
+    let sgstRate = oldNet > 0 ? Number(detail.sgst_amount || 0) / oldNet : 0;
+    if (line.gst_rate !== undefined && line.gst_rate !== null) {
+        const gst = Number(line.gst_rate);
+        if (line.gst_rate === '' || !Number.isFinite(gst) || gst < 0 || gst > 100) {
+            throw badRequest('GST % must be between 0 and 100');
+        }
+        cgstRate = gst / 200;
+        sgstRate = gst / 200;
+    }
+    const cgst = round2(net * cgstRate);
+    const sgst = round2(net * sgstRate);
+
+    return {
+        item_id: itemId,
+        quantity,
+        weight_kg: weightKg,
+        unit_price: round2(net / quantity),
+        net_amount: net,
+        cgst_amount: cgst,
+        sgst_amount: sgst,
+        total_amount: round2(net + cgst + sgst),
+        per_kg: perKg,
+        price: round2(net / (quantity * (perKg ? weightKg : 1))),
+    };
+}
+
 async function processBillItems(items = [], selectedBillType) {
     let sub_total = 0;
     let grand_total = 0;
@@ -257,6 +384,10 @@ if (isCustomProduct) {
 function mapBillItems(details = []) {
     return details.map((detail) => ({
         bill_detail_id: detail.bill_detail_id,
+        item_id: detail.item_id,
+        item_code: detail.item?.item_code || '',
+        per_kg: Number(detail.weight_kg) > 0
+            && isPerKgPriced(detail.item?.item_code, Number(detail.quantity)),
         quantity: detail.quantity,
         unit_price: detail.unit_price,
         weight_kg: detail.weight_kg,
@@ -265,7 +396,7 @@ function mapBillItems(details = []) {
         sgst_amount: detail.sgst_amount,
         total_amount: detail.total_amount,
         productName: detail.item?.item_name,
-        uom: detail.item?.uom || detail.item?.unit || '',
+        uom: detail.uom || detail.item?.uom || '',
     }));
 }
 
@@ -291,6 +422,8 @@ async function createBillDetails(billId, processedItems, transaction) {
 
 module.exports = {
     processBillItems,
+    priceEditedLine,
+    badRequest,
     mapBillItems,
     createBillDetails,
 };
